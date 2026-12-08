@@ -1,3 +1,107 @@
 import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { EXCLUDED_PROVIDERS } from '../../shared/types.js';
+import type { UpsertProviderPayload, OpenCodeProviderConfig } from '../../shared/types.js';
+import {
+  getProvidersForDashboard,
+  getProviderById,
+  upsertProvider,
+  deleteProvider,
+  revealApiKey,
+  maskApiKey,
+  storeApiKeyInEnv,
+} from './opencodeSync.js';
 
-export async function registerSyncRoutes(_app: FastifyInstance): Promise<void> {}
+const upsertProviderSchema = z.object({
+  id: z.string().min(1),
+  config: z.object({
+    name: z.string().optional(),
+    npm: z.string().optional(),
+    package: z.string().optional(),
+    env: z.array(z.string()).optional(),
+    settings: z
+      .object({
+        baseURL: z.string().url().optional(),
+        apiKey: z.string().optional(),
+      })
+      .passthrough()
+      .optional(),
+    baseURL: z.string().url().optional(),
+    apiKey: z.string().optional(),
+    headers: z.record(z.string()).optional(),
+    body: z.record(z.unknown()).optional(),
+    models: z.record(z.unknown()).optional(),
+  }).passthrough(),
+  meta: z.object({
+    name: z.string().optional(),
+    active: z.boolean().optional(),
+    dashboardUrl: z.string().url().optional(),
+  }).optional(),
+});
+
+export async function registerSyncRoutes(app: FastifyInstance): Promise<void> {
+  app.get('/api/providers', async (_request, reply) => {
+    const providers = getProvidersForDashboard();
+    return reply.send({ providers });
+  });
+
+  app.get('/api/providers/:id/reveal-key', async (request, reply) => {
+    const { id } = request.params as { id: string };
+
+    if (EXCLUDED_PROVIDERS.includes(id as typeof EXCLUDED_PROVIDERS[number])) {
+      return reply.code(403).send({ error: 'Cannot reveal key for excluded provider' });
+    }
+
+    const rawKey = revealApiKey(id);
+    if (!rawKey) {
+      return reply.code(404).send({ error: 'Provider not found or no API key configured' });
+    }
+
+    return reply.send({ apiKey: rawKey, masked: maskApiKey(rawKey) });
+  });
+
+  app.post('/api/providers', async (request, reply) => {
+    const parseResult = upsertProviderSchema.safeParse(request.body);
+    if (!parseResult.success) {
+      return reply.code(400).send({ error: 'Invalid payload', details: parseResult.error.flatten() });
+    }
+
+    const payload = parseResult.data as UpsertProviderPayload;
+
+    if (EXCLUDED_PROVIDERS.includes(payload.id as typeof EXCLUDED_PROVIDERS[number])) {
+      return reply.code(403).send({ error: 'Cannot modify excluded provider' });
+    }
+
+    const providerConfig = payload.config as OpenCodeProviderConfig;
+
+    if (providerConfig.settings?.apiKey && typeof providerConfig.settings.apiKey === 'string') {
+      const apiKey = providerConfig.settings.apiKey;
+      if (!apiKey.startsWith('env:')) {
+        const envVarName = `${payload.id.toUpperCase().replace(/-/g, '_')}_API_KEY`;
+        storeApiKeyInEnv(payload.id, envVarName, apiKey);
+      }
+    } else if (providerConfig.apiKey && typeof providerConfig.apiKey === 'string') {
+      const envVarName = `${payload.id.toUpperCase().replace(/-/g, '_')}_API_KEY`;
+      storeApiKeyInEnv(payload.id, envVarName, providerConfig.apiKey);
+    }
+
+    const mergedProvider = upsertProvider(payload);
+
+    return reply.code(201).send({ provider: mergedProvider });
+  });
+
+  app.delete('/api/providers/:id', async (request, reply) => {
+    const { id } = request.params as { id: string };
+
+    if (EXCLUDED_PROVIDERS.includes(id as typeof EXCLUDED_PROVIDERS[number])) {
+      return reply.code(403).send({ error: 'Cannot delete excluded provider' });
+    }
+
+    const deleted = deleteProvider(id);
+    if (!deleted) {
+      return reply.code(404).send({ error: 'Provider not found' });
+    }
+
+    return reply.send({ success: true });
+  });
+}
