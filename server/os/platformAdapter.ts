@@ -52,6 +52,11 @@ export function setEnvVar(key: string, value: string): void {
   const envVars = readEnvFile();
   envVars[key] = value;
   writeEnvFile(envVars);
+  process.env[key] = value;
+
+  if (process.env.NODE_TEST_CONTEXT || process.env.OPENCODE_SKIP_OS_ENV === 'true') {
+    return;
+  }
 
   if (process.platform === 'win32') {
     execFile('setx', [key, value], { windowsHide: true }, (err) => {

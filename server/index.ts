@@ -4,8 +4,14 @@ import fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
 import dotenv from 'dotenv';
 import { resolve } from 'node:path';
+import { registerAnalyticsRoutes } from './analytics/routes.js';
+import { registerConfigRoutes } from './config/routes.js';
 import { registerCoreRoutes } from './db/routes.js';
+import { registerGeminiRoutes } from './gemini/routes.js';
+import { registerHistoryRoutes } from './history/routes.js';
+import { registerPlaygroundRoutes } from './playground/routes.js';
 import { registerPollerRoutes } from './pollers/routes.js';
+import { registerRoutingRoutes } from './routing/routes.js';
 import { registerSyncRoutes } from './sync/routes.js';
 
 dotenv.config();
@@ -17,6 +23,12 @@ await app.register(cookie);
 await registerCoreRoutes(app);
 await registerSyncRoutes(app);
 await registerPollerRoutes(app);
+await registerGeminiRoutes(app);
+await registerHistoryRoutes(app);
+await registerAnalyticsRoutes(app);
+await registerRoutingRoutes(app);
+await registerConfigRoutes(app);
+await registerPlaygroundRoutes(app);
 
 app.get('/api/health', async () => ({ status: 'ok' }));
 

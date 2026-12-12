@@ -1,53 +1,142 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  Activity,
-  AlertCircle,
-  Cpu,
-  Layers,
-  LogOut,
-  Plus,
-  RefreshCw,
-  Search,
-  Server,
-  Wifi,
-  WifiOff,
-  X
-} from 'lucide-react';
+
 import type {
+  HealthLogStatus,
   NormalizedProvider,
   NormalizedStatus,
+  OverviewRange,
+  OverviewResponse,
+  PageId,
+  ProviderStatusInfo,
   ToastMessage,
   ToastVariant
 } from './types';
 import {
   UnauthorizedError,
+  fetchConfigView,
+  fetchOverview,
   fetchProviders,
   fetchStatuses,
-  logout
+  normalizeStatus
 } from './lib/api';
+import { formatRelative } from './lib/format';
 import { LoginModal } from './components/LoginModal';
-import { ProviderCard } from './components/ProviderCard';
-import { ProviderFormModal } from './components/ProviderFormModal';
+import { Sidebar } from './components/Sidebar';
+import { TopBar } from './components/TopBar';
 import { ToastContainer } from './components/ToastContainer';
+import { ProviderFormModal } from './components/ProviderFormModal';
+import { ModelListModal, type ModelListItem } from './components/ModelListModal';
+import { TestDock } from './components/TestDock';
+import { OverviewPage } from './pages/OverviewPage';
+import { ProvidersPage } from './pages/ProvidersPage';
+import { GeminiPage } from './pages/GeminiPage';
+import { PlaygroundPage } from './pages/PlaygroundPage';
+import { RoutingPage } from './pages/RoutingPage';
+import { LogsPage } from './pages/LogsPage';
+import { ConfigPage } from './pages/ConfigPage';
 
 type FilterMode = 'all' | 'online' | 'offline' | 'active' | 'inactive';
+
+const APP_VERSION = 'v1.0';
+
+interface TestTarget {
+  providerId: string;
+  providerName: string;
+  modelKey: string;
+}
+
+function mergeStatusIntoProvider(
+  provider: NormalizedProvider,
+  incoming?: NormalizedStatus
+): NormalizedProvider {
+  if (!incoming) return provider;
+  const lastChecked =
+    incoming.lastChecked ??
+    incoming.checkedAt ??
+    provider.status?.lastChecked ??
+    provider.status?.checkedAt;
+  const hasIncomingAutoQuota =
+    incoming.quotaSource === 'billing-api' || incoming.quotaSource === 'rate-limit-header';
+  const quotaSource = incoming.quotaSource ?? provider.status?.quotaSource;
+  return {
+    ...provider,
+    status: {
+      ...(provider.status ?? {}),
+      ...incoming,
+      providerId: incoming.providerId ?? provider.id,
+      checkedAt: incoming.checkedAt ?? lastChecked,
+      lastChecked,
+      quotaSource,
+      remainingCredits: hasIncomingAutoQuota
+        ? incoming.remainingCredits
+        : incoming.remainingCredits ?? provider.status?.remainingCredits,
+      totalCredits: hasIncomingAutoQuota
+        ? incoming.totalCredits
+        : incoming.totalCredits ?? provider.status?.totalCredits,
+      usedCredits: hasIncomingAutoQuota
+        ? incoming.usedCredits
+        : incoming.usedCredits ?? provider.status?.usedCredits,
+      creditUnit: hasIncomingAutoQuota
+        ? incoming.creditUnit
+        : incoming.creditUnit ?? provider.status?.creditUnit,
+      rateLimitRemaining: hasIncomingAutoQuota
+        ? incoming.rateLimitRemaining
+        : incoming.rateLimitRemaining ?? provider.status?.rateLimitRemaining,
+      quota: hasIncomingAutoQuota ? incoming.quota : incoming.quota ?? provider.status?.quota,
+      credits: hasIncomingAutoQuota
+        ? incoming.credits
+        : incoming.credits ?? provider.status?.credits
+    }
+  };
+}
+
+function findMatchingStatus(
+  providerId: string,
+  statusMap: Record<string, NormalizedStatus>
+): NormalizedStatus | undefined {
+  const direct = statusMap[providerId];
+  if (direct && (!direct.providerId || direct.providerId === providerId)) {
+    return direct;
+  }
+  return Object.values(statusMap).find((item) => item.providerId === providerId);
+}
+
+function mergeStatusesIntoProviders(
+  list: NormalizedProvider[],
+  statusMap: Record<string, NormalizedStatus>
+): NormalizedProvider[] {
+  return list.map((provider) =>
+    mergeStatusIntoProvider(provider, findMatchingStatus(provider.id, statusMap))
+  );
+}
 
 export function App() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [forceLogin, setForceLogin] = useState(false);
+  const [page, setPage] = useState<PageId>('overview');
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [range, setRange] = useState<OverviewRange>('24h');
 
   const [providers, setProviders] = useState<NormalizedProvider[]>([]);
-  const [statuses, setStatuses] = useState<Record<string, NormalizedStatus>>({});
-  const [loading, setLoading] = useState(false);
-  const [refreshingStatus, setRefreshingStatus] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [lastRefreshedAt, setLastRefreshedAt] = useState<Date | null>(null);
-
-  const [searchQuery, setSearchQuery] = useState('');
+  const [providersLoading, setProvidersLoading] = useState(false);
   const [filterMode, setFilterMode] = useState<FilterMode>('all');
+
+  const [overview, setOverview] = useState<OverviewResponse | null>(null);
+  const [overviewLoading, setOverviewLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const [geminiCount, setGeminiCount] = useState(0);
+  const [configSyncedAt, setConfigSyncedAt] = useState<string | null>(null);
+  const [configExists, setConfigExists] = useState(false);
+  const [serverOnline, setServerOnline] = useState(true);
 
   const [formModalOpen, setFormModalOpen] = useState(false);
   const [editingProvider, setEditingProvider] = useState<NormalizedProvider | null>(null);
+  const [modelProvider, setModelProvider] = useState<NormalizedProvider | null>(null);
+  const [testTarget, setTestTarget] = useState<TestTarget | null>(null);
+
+  const [logsInitialStatus, setLogsInitialStatus] = useState<HealthLogStatus | 'all'>('all');
 
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
@@ -61,7 +150,7 @@ export function App() {
       setToasts((prev) => [...prev, { id, title, description, variant }]);
       window.setTimeout(() => {
         setToasts((prev) => prev.filter((item) => item.id !== id));
-      }, 4000);
+      }, 4200);
     },
     []
   );
@@ -72,188 +161,147 @@ export function App() {
     addToast('Sesi berakhir', 'error', 'Silakan login kembali untuk mengakses dashboard.');
   }, [addToast]);
 
-  const loadDashboardData = useCallback(
+  const loadProviders = useCallback(
     async (refreshStatus = false) => {
-      setLoading(true);
-      setLoadError(null);
+      setProvidersLoading(true);
       try {
-        const [providersResult, statusResult] = await Promise.allSettled([
-          fetchProviders(),
-          fetchStatuses(refreshStatus)
-        ]);
-
-        if (
-          (providersResult.status === 'rejected' &&
-            providersResult.reason instanceof UnauthorizedError) ||
-          (statusResult.status === 'rejected' &&
-            statusResult.reason instanceof UnauthorizedError)
-        ) {
+        const list = await fetchProviders();
+        setServerOnline(true);
+        setProviders((prev) => {
+          const previousStatusMap: Record<string, NormalizedStatus> = {};
+          for (const item of prev) {
+            if (item.status) previousStatusMap[item.id] = item.status;
+          }
+          return mergeStatusesIntoProviders(list, previousStatusMap);
+        });
+      } catch (error) {
+        if (error instanceof UnauthorizedError) {
           handleUnauthorized();
           return;
         }
-
-        if (providersResult.status === 'fulfilled') {
-          setProviders(providersResult.value);
-        } else {
-          const msg =
-            providersResult.reason instanceof Error
-              ? providersResult.reason.message
-              : 'Gagal memuat daftar provider.';
-          setLoadError(msg);
-        }
-
-        if (statusResult.status === 'fulfilled') {
-          setStatuses(statusResult.value);
-          setLastRefreshedAt(new Date());
-        }
+        setServerOnline(false);
+        return;
       } finally {
-        setLoading(false);
+        setProvidersLoading(false);
+      }
+
+      try {
+        const freshStatuses = await fetchStatuses(refreshStatus);
+        setProviders((prev) => mergeStatusesIntoProviders(prev, freshStatuses));
+      } catch (error) {
+        if (error instanceof UnauthorizedError) {
+          handleUnauthorized();
+        }
       }
     },
     [handleUnauthorized]
   );
+
+  const loadOverview = useCallback(
+    async (targetRange: OverviewRange) => {
+      setOverviewLoading(true);
+      try {
+        const data = await fetchOverview(targetRange);
+        setOverview(data);
+        setServerOnline(true);
+      } catch (error) {
+        if (error instanceof UnauthorizedError) {
+          handleUnauthorized();
+          return;
+        }
+        setServerOnline(false);
+      } finally {
+        setOverviewLoading(false);
+      }
+    },
+    [handleUnauthorized]
+  );
+
+  const loadConfigMeta = useCallback(async () => {
+    try {
+      const view = await fetchConfigView();
+      setConfigExists(view.exists);
+      setConfigSyncedAt(view.lastBackupAt ?? view.updatedAt ?? null);
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        handleUnauthorized();
+      }
+    }
+  }, [handleUnauthorized]);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    void loadProviders(false);
+    void loadConfigMeta();
+    // Range-driven overview loading lives in its own effect below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated, loadProviders, loadConfigMeta]);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    void loadOverview(range);
+  }, [isAuthenticated, range, loadOverview]);
+
+  // Segarkan KPI setelah hasil health check masuk, agar angka provider aktif dan
+  // peringatan memakai snapshot status yang sama dengan kartu provider.
+  const statusSignature = useMemo(
+    () =>
+      providers
+        .filter((provider) => provider.status)
+        .map((provider) => `${provider.id}:${provider.status?.online ? 1 : 0}`)
+        .join('|'),
+    [providers]
+  );
+
+  useEffect(() => {
+    if (!isAuthenticated || !statusSignature) return;
+    void loadOverview(range);
+    // Range sudah ditangani effect di atas; di sini cukup reaksi terhadap status.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [statusSignature]);
 
   const handleAuthenticated = useCallback(() => {
     setIsAuthenticated(true);
     setForceLogin(false);
   }, []);
 
-  useEffect(() => {
-    if (isAuthenticated) {
-      void loadDashboardData(false);
-    }
-  }, [isAuthenticated, loadDashboardData]);
-
-  const handleRefreshAllStatus = async () => {
-    setRefreshingStatus(true);
+  const handleRefreshAll = async () => {
+    setRefreshing(true);
     try {
       const freshStatuses = await fetchStatuses(true);
-      setStatuses(freshStatuses);
-      setLastRefreshedAt(new Date());
+      setProviders((prev) => mergeStatusesIntoProviders(prev, freshStatuses));
+      await Promise.all([loadOverview(range), loadProviders(false), loadConfigMeta()]);
       const count = Object.keys(freshStatuses).length;
       addToast(
         'Status diperbarui',
         'success',
         count > 0
-          ? `Berhasil memeriksa ${count} provider secara real-time.`
+          ? `${count} provider diperiksa. Riwayat health check ikut diperbarui.`
           : 'Pemeriksaan status selesai.'
       );
-    } catch (err) {
-      if (err instanceof UnauthorizedError) {
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
         handleUnauthorized();
         return;
       }
       addToast(
         'Gagal refresh status',
         'error',
-        err instanceof Error ? err.message : 'Tidak dapat mengambil status dari server.'
+        error instanceof Error ? error.message : 'Tidak dapat mengambil status dari server.'
       );
     } finally {
-      setRefreshingStatus(false);
+      setRefreshing(false);
     }
   };
-
-  const handleLogout = async () => {
-    await logout();
-    setIsAuthenticated(false);
-    setForceLogin(true);
-    setProviders([]);
-    setStatuses({});
-    addToast('Logout berhasil', 'info');
-  };
-
-  // Merge latest /api/status results onto each provider
-  const mergedProviders = useMemo<NormalizedProvider[]>(() => {
-    return providers.map((provider) => {
-      const liveStatus = statuses[provider.id];
-      if (!liveStatus) return provider;
-      return {
-        ...provider,
-        status: {
-          ...provider.status,
-          ...liveStatus,
-          credits: liveStatus.credits ?? provider.status.credits
-        }
-      };
-    });
-  }, [providers, statuses]);
-
-  // Dashboard summary stats
-  const stats = useMemo(() => {
-    const totalProviders = mergedProviders.length;
-    const activeProviders = mergedProviders.filter((p) => p.active).length;
-
-    let totalModels = 0;
-    let activeModels = 0;
-    let onlineCount = 0;
-    let offlineCount = 0;
-    let latencySum = 0;
-    let latencyCount = 0;
-
-    for (const p of mergedProviders) {
-      totalModels += p.models.length;
-      activeModels += p.models.filter((m) => !m.disabled).length;
-
-      if (p.status.online === true) {
-        onlineCount += 1;
-        if (p.status.latencyMs !== undefined) {
-          latencySum += p.status.latencyMs;
-          latencyCount += 1;
-        }
-      } else if (p.status.online === false) {
-        offlineCount += 1;
-      }
-    }
-
-    const avgLatencyMs = latencyCount > 0 ? Math.round(latencySum / latencyCount) : null;
-
-    return {
-      totalProviders,
-      activeProviders,
-      totalModels,
-      activeModels,
-      onlineCount,
-      offlineCount,
-      unknownCount: totalProviders - onlineCount - offlineCount,
-      avgLatencyMs
-    };
-  }, [mergedProviders]);
-
-  // Real-time search (provider name, id, tags, baseURL, or model name / ID / key) + filter mode
-  const filteredProviders = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
-
-    return mergedProviders.filter((provider) => {
-      if (filterMode === 'online' && provider.status.online !== true) return false;
-      if (filterMode === 'offline' && provider.status.online !== false) return false;
-      if (filterMode === 'active' && !provider.active) return false;
-      if (filterMode === 'inactive' && provider.active) return false;
-
-      if (!query) return true;
-
-      if (provider.name.toLowerCase().includes(query)) return true;
-      if (provider.id.toLowerCase().includes(query)) return true;
-      if (provider.baseURL?.toLowerCase().includes(query)) return true;
-      if (provider.envVarName?.toLowerCase().includes(query)) return true;
-      if (provider.tags.some((tag) => tag.toLowerCase().includes(query))) return true;
-      if (
-        provider.models.some(
-          (model) =>
-            model.name.toLowerCase().includes(query) ||
-            model.modelID.toLowerCase().includes(query) ||
-            model.key.toLowerCase().includes(query)
-        )
-      ) {
-        return true;
-      }
-
-      return false;
-    });
-  }, [mergedProviders, searchQuery, filterMode]);
 
   const handleOpenCreate = () => {
     setEditingProvider(null);
     setFormModalOpen(true);
+  };
+
+  const handleAddProviderFromOverview = () => {
+    setPage('providers');
+    handleOpenCreate();
   };
 
   const handleOpenEdit = (provider: NormalizedProvider) => {
@@ -263,338 +311,215 @@ export function App() {
 
   const handleProviderDeleted = (id: string) => {
     setProviders((prev) => prev.filter((item) => item.id !== id));
-    setStatuses((prev) => {
-      const next = { ...prev };
-      delete next[id];
-      return next;
-    });
+    void loadProviders(false);
+    void loadOverview(range);
+    void loadConfigMeta();
   };
 
-  const filterButtons: { key: FilterMode; label: string; count: number }[] = [
-    { key: 'all', label: 'Semua', count: stats.totalProviders },
-    { key: 'online', label: 'Online', count: stats.onlineCount },
-    { key: 'offline', label: 'Offline', count: stats.offlineCount },
-    { key: 'active', label: 'Aktif', count: stats.activeProviders },
-    {
-      key: 'inactive',
-      label: 'Nonaktif',
-      count: stats.totalProviders - stats.activeProviders
+  const handleProviderStatusUpdated = useCallback(
+    (providerId: string, updatedStatus: ProviderStatusInfo) => {
+      const normalizedStatus = normalizeStatus({ ...updatedStatus, providerId }, providerId);
+      if (!normalizedStatus) return;
+      setProviders((prev) =>
+        prev.map((provider) =>
+          provider.id === providerId
+            ? mergeStatusIntoProvider(provider, normalizedStatus)
+            : provider
+        )
+      );
+    },
+    []
+  );
+
+  const alertCount = useMemo(
+    () => providers.filter((provider) => provider.status?.online === false).length,
+    [providers]
+  );
+
+  const modelItems: ModelListItem[] = useMemo(
+    () =>
+      (modelProvider?.models ?? []).map((model) => ({
+        id: model.key,
+        name: model.name,
+        detail:
+          model.modelID && model.modelID !== model.name
+            ? model.modelID
+            : model.contextLimit
+              ? `${Math.round(model.contextLimit / 1000)}k context`
+              : undefined,
+        disabled: model.disabled
+      })),
+    [modelProvider]
+  );
+
+  const syncLabel = configExists ? 'Config Synced' : 'Config Pending';
+  const syncDetail = configExists
+    ? `opencode.json${configSyncedAt ? ` · ${formatRelative(configSyncedAt)}` : ''}`
+    : 'opencode.json global · belum terbaca';
+
+  const renderPage = () => {
+    switch (page) {
+      case 'providers':
+        return (
+          <ProvidersPage
+            providers={providers}
+            loading={providersLoading}
+            searchQuery={searchQuery}
+            filterMode={filterMode}
+            onFilterChange={setFilterMode}
+            onAdd={handleOpenCreate}
+            onEdit={handleOpenEdit}
+            onDeleted={handleProviderDeleted}
+            onOpenModels={setModelProvider}
+            onStatusUpdated={handleProviderStatusUpdated}
+            onMetaUpdated={() => loadProviders(false)}
+            onUnauthorized={handleUnauthorized}
+            onToast={addToast}
+          />
+        );
+      case 'gemini':
+        return (
+          <GeminiPage
+            searchQuery={searchQuery}
+            onUnauthorized={handleUnauthorized}
+            onToast={addToast}
+            onAccountsCountChange={setGeminiCount}
+          />
+        );
+      case 'playground':
+        return <PlaygroundPage onUnauthorized={handleUnauthorized} onToast={addToast} />;
+      case 'routing':
+        return <RoutingPage onUnauthorized={handleUnauthorized} onToast={addToast} />;
+      case 'logs':
+        return (
+          <LogsPage
+            initialStatus={logsInitialStatus}
+            onUnauthorized={handleUnauthorized}
+            onToast={addToast}
+          />
+        );
+      case 'config':
+        return (
+          <ConfigPage
+            onUnauthorized={handleUnauthorized}
+            onToast={addToast}
+            onSynced={() => {
+              void loadConfigMeta();
+              void loadOverview(range);
+            }}
+          />
+        );
+      case 'overview':
+      default:
+        return (
+          <OverviewPage
+            data={overview}
+            loading={overviewLoading}
+            refreshing={refreshing}
+            onRefreshAll={handleRefreshAll}
+            onAddProvider={handleAddProviderFromOverview}
+            onOpenLogs={() => {
+              setLogsInitialStatus('all');
+              setPage('logs');
+            }}
+          />
+        );
     }
-  ];
+  };
 
   return (
     <LoginModal forceOpen={forceLogin} onAuthenticated={handleAuthenticated}>
-      <div className="min-h-screen pb-16">
-        {/* Top Navigation Bar */}
-        <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-slate-950/85 backdrop-blur-md">
-          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6 lg:px-8">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-500/15 text-cyan-400 ring-1 ring-cyan-500/30">
-                <Cpu className="h-5 w-5" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h1 className="text-base font-bold tracking-tight text-slate-50 sm:text-lg">
-                    OpenCode Provider Monitor
-                  </h1>
-                  <span className="hidden rounded-full border border-cyan-500/30 bg-cyan-500/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-cyan-300 sm:inline-block">
-                    Dashboard
-                  </span>
-                </div>
-                <p className="text-xs text-slate-400">
-                  {lastRefreshedAt
-                    ? `Status terakhir diperbarui ${lastRefreshedAt.toLocaleTimeString('id-ID')}`
-                    : 'Pemantauan provider, API key, kuota, dan daftar model AI'}
-                </p>
-              </div>
+      <div className="min-h-screen bg-canvas text-ink">
+        <Sidebar
+          page={page}
+          onNavigate={(next) => {
+            if (next === 'logs') setLogsInitialStatus('all');
+            setPage(next);
+          }}
+          syncLabel={syncLabel}
+          syncDetail={syncDetail}
+          open={sidebarOpen}
+          onClose={() => setSidebarOpen(false)}
+          version={APP_VERSION}
+        />
+
+        <div className="md:pl-[248px]">
+          <TopBar
+            onOpenMenu={() => setSidebarOpen(true)}
+            searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            range={range}
+            onRangeChange={setRange}
+            alertCount={alertCount}
+            onOpenAlerts={() => {
+              setLogsInitialStatus('all');
+              setPage('logs');
+            }}
+            serverOnline={serverOnline}
+            serverLabel={serverOnline ? 'Local / Network Active' : 'Server Offline'}
+          />
+
+          <main className="mx-auto max-w-[1440px] px-4 py-5 sm:px-6 lg:px-8">
+            <div key={page} className="tab-content-enter">
+              {renderPage()}
             </div>
+          </main>
+        </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={handleRefreshAllStatus}
-                disabled={refreshingStatus || loading}
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-700/80 bg-slate-900 px-3.5 py-2 text-xs font-medium text-slate-200 transition hover:border-cyan-500/50 hover:bg-slate-800 hover:text-cyan-200 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                <RefreshCw
-                  className={`h-3.5 w-3.5 text-cyan-400 ${refreshingStatus ? 'animate-spin' : ''}`}
-                />
-                <span>{refreshingStatus ? 'Memeriksa...' : 'Refresh Semua Status'}</span>
-              </button>
+        <ProviderFormModal
+          open={formModalOpen}
+          provider={editingProvider}
+          onClose={() => {
+            setFormModalOpen(false);
+            setEditingProvider(null);
+          }}
+          onSaved={() => {
+            void loadProviders(false);
+            void loadOverview(range);
+            void loadConfigMeta();
+          }}
+          onUnauthorized={handleUnauthorized}
+          onToast={addToast}
+        />
 
-              <button
-                type="button"
-                onClick={handleOpenCreate}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-cyan-500 px-3.5 py-2 text-xs font-semibold text-slate-950 shadow-lg shadow-cyan-500/20 transition hover:bg-cyan-400"
-              >
-                <Plus className="h-4 w-4" />
-                <span>Tambah Provider</span>
-              </button>
+        <ModelListModal
+          open={modelProvider !== null}
+          title={modelProvider ? `Model ${modelProvider.name}` : 'Daftar Model'}
+          subtitle={
+            modelProvider
+              ? `${modelProvider.models.length} model terdaftar untuk provider ini`
+              : undefined
+          }
+          models={modelItems}
+          onClose={() => setModelProvider(null)}
+          onPlay={(model) => {
+            if (!modelProvider) return;
+            setTestTarget({
+              providerId: modelProvider.id,
+              providerName: modelProvider.name,
+              modelKey: model.id
+            });
+            setModelProvider(null);
+          }}
+        />
 
-              <button
-                type="button"
-                onClick={handleLogout}
-                title="Logout"
-                aria-label="Logout"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-800 bg-slate-900/80 text-slate-400 transition hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-300"
-              >
-                <LogOut className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-        </header>
+        <TestDock
+          open={testTarget !== null}
+          source="opencode"
+          providerId={testTarget?.providerId ?? ''}
+          providerName={testTarget?.providerName ?? ''}
+          modelKey={testTarget?.modelKey ?? ''}
+          onClose={() => setTestTarget(null)}
+          onUnauthorized={handleUnauthorized}
+          onToast={addToast}
+          onTested={() => {
+            void loadProviders(false);
+            void loadOverview(range);
+          }}
+        />
 
-        <main className="mx-auto max-w-7xl space-y-6 px-4 pt-6 sm:px-6 lg:px-8">
-          {/* Statistics Header Cards */}
-          <section
-            aria-label="Ringkasan Statistik"
-            className="grid grid-cols-1 gap-4 sm:grid-cols-3"
-          >
-            {/* Active Providers */}
-            <div className="rounded-2xl border border-slate-800/90 bg-slate-900/70 p-4 backdrop-blur-sm">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium uppercase tracking-wider text-slate-400">
-                  Provider Aktif
-                </span>
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-cyan-500/10 text-cyan-400">
-                  <Server className="h-4 w-4" />
-                </div>
-              </div>
-              <div className="mt-2.5 flex items-baseline gap-2">
-                <span className="text-2xl font-bold tracking-tight text-slate-50">
-                  {stats.activeProviders}
-                </span>
-                <span className="text-xs text-slate-400">
-                  dari {stats.totalProviders} total provider
-                </span>
-              </div>
-            </div>
-
-            {/* Total Models */}
-            <div className="rounded-2xl border border-slate-800/90 bg-slate-900/70 p-4 backdrop-blur-sm">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium uppercase tracking-wider text-slate-400">
-                  Total Model
-                </span>
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-500/10 text-indigo-400">
-                  <Layers className="h-4 w-4" />
-                </div>
-              </div>
-              <div className="mt-2.5 flex items-baseline gap-2">
-                <span className="text-2xl font-bold tracking-tight text-slate-50">
-                  {stats.totalModels}
-                </span>
-                <span className="text-xs text-slate-400">
-                  {stats.activeModels} aktif
-                  {stats.totalModels - stats.activeModels > 0
-                    ? ` · ${stats.totalModels - stats.activeModels} disabled`
-                    : ''}
-                </span>
-              </div>
-            </div>
-
-            {/* Online Status */}
-            <div className="rounded-2xl border border-slate-800/90 bg-slate-900/70 p-4 backdrop-blur-sm">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium uppercase tracking-wider text-slate-400">
-                  Status Online
-                </span>
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-400">
-                  <Activity className="h-4 w-4" />
-                </div>
-              </div>
-              <div className="mt-2.5 flex flex-wrap items-baseline justify-between gap-2">
-                <div className="flex items-center gap-3">
-                  <span className="inline-flex items-center gap-1.5 text-2xl font-bold tracking-tight text-emerald-400">
-                    <Wifi className="h-4 w-4" />
-                    {stats.onlineCount}
-                  </span>
-                  <span className="inline-flex items-center gap-1 text-xs text-rose-300">
-                    <WifiOff className="h-3.5 w-3.5" />
-                    {stats.offlineCount} offline
-                  </span>
-                </div>
-                {stats.avgLatencyMs !== null && (
-                  <span className="rounded-md bg-slate-800 px-2 py-0.5 font-mono text-[11px] text-slate-300">
-                    avg {stats.avgLatencyMs} ms
-                  </span>
-                )}
-              </div>
-            </div>
-          </section>
-
-          {/* Search Bar & Quick Filters */}
-          <section className="flex flex-col gap-3 rounded-2xl border border-slate-800/80 bg-slate-900/60 p-3.5 backdrop-blur-sm md:flex-row md:items-center md:justify-between">
-            <div className="relative flex-1">
-              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Cari nama provider, tag, base URL, atau nama/ID model..."
-                className="w-full rounded-xl border border-slate-700/80 bg-slate-950/80 py-2.5 pl-10 pr-10 text-sm text-slate-100 placeholder-slate-500 outline-none transition focus:border-cyan-500/70 focus:ring-2 focus:ring-cyan-500/20"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  aria-label="Hapus pencarian"
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              {filterButtons.map((btn) => {
-                const activeFilter = filterMode === btn.key;
-                return (
-                  <button
-                    key={btn.key}
-                    type="button"
-                    onClick={() => setFilterMode(btn.key)}
-                    className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium transition ${
-                      activeFilter
-                        ? 'bg-cyan-500/15 text-cyan-300 ring-1 ring-cyan-500/40'
-                        : 'border border-slate-800 bg-slate-950/60 text-slate-400 hover:border-slate-700 hover:text-slate-200'
-                    }`}
-                  >
-                    <span>{btn.label}</span>
-                    <span
-                      className={`rounded-md px-1.5 py-0.2 font-mono text-[10px] ${
-                        activeFilter
-                          ? 'bg-cyan-500/20 text-cyan-200'
-                          : 'bg-slate-800 text-slate-400'
-                      }`}
-                    >
-                      {btn.count}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-
-          {/* Error Banner */}
-          {loadError && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
-              <div className="flex items-center gap-2.5">
-                <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
-                <span>{loadError}</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => loadDashboardData(false)}
-                className="rounded-lg border border-rose-400/40 bg-rose-500/20 px-3 py-1 text-xs font-semibold text-rose-100 hover:bg-rose-500/30"
-              >
-                Coba Lagi
-              </button>
-            </div>
-          )}
-
-          {/* Providers Grid */}
-          {loading && providers.length === 0 ? (
-            <div className="grid grid-cols-1 gap-5 lg:grid-cols-2 2xl:grid-cols-3">
-              {[1, 2, 3, 4, 5, 6].map((n) => (
-                <div
-                  key={n}
-                  className="h-80 animate-pulse rounded-2xl border border-slate-800/80 bg-slate-900/60 p-4"
-                >
-                  <div className="flex items-center justify-between">
-                    <div className="h-5 w-36 rounded bg-slate-800" />
-                    <div className="h-6 w-20 rounded-full bg-slate-800" />
-                  </div>
-                  <div className="mt-5 space-y-3">
-                    <div className="h-12 rounded-xl bg-slate-800/80" />
-                    <div className="h-12 rounded-xl bg-slate-800/80" />
-                    <div className="h-16 rounded-xl bg-slate-800/80" />
-                    <div className="h-20 rounded-xl bg-slate-800/60" />
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : filteredProviders.length === 0 ? (
-            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-800 bg-slate-900/40 px-6 py-16 text-center">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-800/80 text-slate-400">
-                <Server className="h-6 w-6" />
-              </div>
-              <h3 className="mt-4 text-base font-semibold text-slate-200">
-                {providers.length === 0
-                  ? 'Belum ada provider terdaftar'
-                  : 'Tidak ada provider yang cocok dengan filter'}
-              </h3>
-              <p className="mt-1 max-w-md text-xs text-slate-400">
-                {providers.length === 0
-                  ? 'Tambahkan provider OpenCode pertama Anda untuk memantau status, API key, limit kredit, dan daftar model.'
-                  : 'Coba ubah kata kunci pencarian atau pilih filter status lainnya.'}
-              </p>
-              <div className="mt-5 flex items-center gap-2">
-                {providers.length === 0 ? (
-                  <button
-                    type="button"
-                    onClick={handleOpenCreate}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-cyan-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-400"
-                  >
-                    <Plus className="h-4 w-4" />
-                    Tambah Provider Pertama
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSearchQuery('');
-                      setFilterMode('all');
-                    }}
-                    className="rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700"
-                  >
-                    Reset Filter
-                  </button>
-                )}
-              </div>
-            </div>
-          ) : (
-            <>
-              {(searchQuery || filterMode !== 'all') && (
-                <p className="text-xs text-slate-400">
-                  Menampilkan <strong className="text-slate-200">{filteredProviders.length}</strong>{' '}
-                  dari {mergedProviders.length} provider
-                </p>
-              )}
-
-              <div className="grid grid-cols-1 gap-5 lg:grid-cols-2 2xl:grid-cols-3">
-                {filteredProviders.map((provider) => (
-                  <ProviderCard
-                    key={provider.id}
-                    provider={provider}
-                    onEdit={handleOpenEdit}
-                    onDeleted={handleProviderDeleted}
-                    onMetaUpdated={() => loadDashboardData(false)}
-                    onUnauthorized={handleUnauthorized}
-                    onToast={addToast}
-                  />
-                ))}
-              </div>
-            </>
-          )}
-        </main>
+        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
       </div>
-
-      {/* Add / Edit Provider Modal */}
-      <ProviderFormModal
-        open={formModalOpen}
-        provider={editingProvider}
-        onClose={() => {
-          setFormModalOpen(false);
-          setEditingProvider(null);
-        }}
-        onSaved={() => loadDashboardData(false)}
-        onUnauthorized={handleUnauthorized}
-        onToast={addToast}
-      />
-
-      {/* Toast Notifications */}
-      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </LoginModal>
   );
 }

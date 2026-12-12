@@ -1,21 +1,59 @@
 import type {
+  ExchangeGeminiOAuthPayload,
+  GeminiAccountConfig,
+  GeminiAccountStatus,
+  GeminiAccountViewModel,
+  GeminiModelQuotaBucket,
+  GeminiOAuthStatusResult,
+  GeminiQuotaGroupSummary,
+  GeminiQuotaWindowInfo,
   OpenCodeConfigFile,
   OpenCodeModelConfig,
   OpenCodeProviderConfig,
   ProviderMeta,
+  ProviderQuota,
   ProviderStatusInfo,
   ProviderViewModel,
+  QuotaSource,
+  StartGeminiOAuthPayload,
+  StartGeminiOAuthResult,
+  TestConnectionPayload,
+  TestConnectionResult,
+  TestGeminiModelPayload,
+  TestGeminiModelResult,
+  TestModelMessagePayload,
+  TestModelMessageResult,
+  UpsertGeminiAccountPayload,
   UpsertProviderPayload
 } from '../../shared/types';
 import { EXCLUDED_PROVIDERS } from '../../shared/types';
 
 export type {
+  ExchangeGeminiOAuthPayload,
+  GeminiAccountConfig,
+  GeminiAccountStatus,
+  GeminiAccountViewModel,
+  GeminiModelQuotaBucket,
+  GeminiOAuthStatusResult,
+  GeminiQuotaGroupSummary,
+  GeminiQuotaWindowInfo,
   OpenCodeConfigFile,
   OpenCodeModelConfig,
   OpenCodeProviderConfig,
   ProviderMeta,
+  ProviderQuota,
   ProviderStatusInfo,
   ProviderViewModel,
+  QuotaSource,
+  StartGeminiOAuthPayload,
+  StartGeminiOAuthResult,
+  TestConnectionPayload,
+  TestConnectionResult,
+  TestGeminiModelPayload,
+  TestGeminiModelResult,
+  TestModelMessagePayload,
+  TestModelMessageResult,
+  UpsertGeminiAccountPayload,
   UpsertProviderPayload
 };
 export { EXCLUDED_PROVIDERS };
@@ -55,9 +93,11 @@ export interface NormalizedCreditInfo {
   note?: string;
 }
 
-export interface NormalizedStatus extends ProviderStatusInfo {
+export interface NormalizedStatus extends Omit<ProviderStatusInfo, 'online'> {
+  providerId?: string;
   online: boolean | null;
   latencyMs?: number;
+  lastChecked?: string;
   credits?: NormalizedCreditInfo;
 }
 
@@ -70,10 +110,12 @@ export interface NormalizedProvider {
   envVarName?: string;
   maskedApiKey?: string;
   hasApiKey: boolean;
+  package?: string;
   npm?: string;
+  needsV2Migration?: boolean;
   tags: string[];
   models: NormalizedModel[];
-  status: NormalizedStatus;
+  status?: NormalizedStatus;
   meta: ExtendedProviderMeta;
   config?: OpenCodeProviderConfig;
 }
@@ -94,3 +136,43 @@ export interface QuickMetaPatch {
   creditResetAt?: string;
   notes?: string;
 }
+
+/* Kontrak baru: riwayat, overview, routing, konfigurasi, playground */
+export type {
+  ConfigBackupInfo,
+  ConfigFileView,
+  ConfigSavePayload,
+  ConfigValidateResponse,
+  HealthLogEntry,
+  HealthLogKind,
+  HealthLogListResponse,
+  HealthLogSource,
+  HealthLogStatus,
+  OverviewAlert,
+  OverviewFastestProvider,
+  OverviewKpi,
+  OverviewMetricPoint,
+  OverviewModelSlice,
+  OverviewRecentCheck,
+  OverviewResponse,
+  PlaygroundComparePayload,
+  PlaygroundCompareResponse,
+  PlaygroundCompareResult,
+  PlaygroundTarget,
+  RoutingConfig,
+  RoutingNode,
+  RoutingSavePayload,
+  RoutingTestNodeResult,
+  RoutingTestResponse
+} from '../../shared/types';
+
+export type PageId =
+  | 'overview'
+  | 'providers'
+  | 'gemini'
+  | 'playground'
+  | 'routing'
+  | 'logs'
+  | 'config';
+
+export type OverviewRange = '24h' | '7d' | '30d';

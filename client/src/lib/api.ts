@@ -1,12 +1,39 @@
 import type {
+  ConfigBackupInfo,
+  ConfigFileView,
+  ConfigValidateResponse,
+  ExchangeGeminiOAuthPayload,
   ExtendedProviderMeta,
+  GeminiAccountStatus,
+  GeminiAccountViewModel,
+  GeminiOAuthStatusResult,
+  HealthLogListResponse,
+  HealthLogStatus,
   NormalizedCreditInfo,
   NormalizedModel,
   NormalizedProvider,
   NormalizedStatus,
   OpenCodeModelConfig,
   OpenCodeProviderConfig,
+  OverviewRange,
+  OverviewResponse,
+  PlaygroundComparePayload,
+  PlaygroundCompareResponse,
+  PlaygroundCompareResult,
   QuickMetaPatch,
+  RoutingConfig,
+  RoutingNode,
+  RoutingSavePayload,
+  RoutingTestResponse,
+  StartGeminiOAuthPayload,
+  StartGeminiOAuthResult,
+  TestConnectionPayload,
+  TestConnectionResult,
+  TestGeminiModelPayload,
+  TestGeminiModelResult,
+  TestModelMessagePayload,
+  TestModelMessageResult,
+  UpsertGeminiAccountPayload,
   UpsertProviderPayload
 } from '../types';
 
@@ -118,23 +145,52 @@ export function normalizeCreditInfo(
   const src = nested ?? raw;
 
   const used = asNumber(
-    src.used ?? src.creditUsed ?? src.manualCreditUsed ?? src.spent ?? src.consumed
+    src.used ??
+      src.usedCredits ??
+      src.usedUsd ??
+      src.creditUsed ??
+      src.manualLimitUsed ??
+      src.manualCreditUsed ??
+      src.spent ??
+      src.consumed ??
+      raw.usedCredits
   );
   const limit = asNumber(
-    src.limit ?? src.total ?? src.creditLimit ?? src.manualCreditLimit ?? src.max ?? src.quota
+    src.limit ??
+      src.total ??
+      src.totalCredits ??
+      src.hardLimitUsd ??
+      src.creditLimit ??
+      src.manualLimitTotal ??
+      src.manualCreditLimit ??
+      src.max ??
+      raw.totalCredits
   );
   const remaining = asNumber(
-    src.remaining ?? src.balance ?? src.available ?? src.creditRemaining ?? src.manualCreditRemaining
+    src.remaining ??
+      src.remainingCredits ??
+      src.remainingUsd ??
+      src.balance ??
+      src.available ??
+      src.creditRemaining ??
+      src.manualCreditRemaining ??
+      raw.remainingCredits
   );
   const currency = asString(
-    src.currency ?? src.creditCurrency ?? src.manualCreditCurrency
+    src.currency ??
+      src.creditUnit ??
+      src.creditCurrency ??
+      src.manualCreditCurrency ??
+      raw.creditUnit
   );
   const unit = asString(src.unit);
   const label = asString(src.label ?? src.plan ?? src.tier ?? src.summary);
   const resetAt = asString(
     src.resetAt ?? src.resetsAt ?? src.creditResetAt ?? src.manualCreditResetAt ?? src.expiresAt
   );
-  const note = asString(src.note ?? src.notes ?? src.limitNote);
+  const note = asString(
+    src.note ?? src.notes ?? src.manualCreditNote ?? src.limitNote
+  );
   const unlimited = typeof src.unlimited === 'boolean' ? src.unlimited : undefined;
 
   let percentUsed = asNumber(src.percentUsed ?? src.percentage);
@@ -173,19 +229,30 @@ export function normalizeCreditInfo(
   };
 }
 
-export function normalizeStatus(raw: unknown): NormalizedStatus {
+export function normalizeStatus(
+  raw: unknown,
+  fallbackProviderId?: string
+): NormalizedStatus | undefined {
   if (!isRecord(raw)) {
-    return { status: 'unknown', online: null };
+    return undefined;
   }
 
-  const rawStatus = asString(raw.status)?.toLowerCase();
+  const source = isRecord(raw.status) ? raw.status : raw;
+  const providerId =
+    asString(source.providerId) ??
+    asString(raw.providerId) ??
+    asString(raw.id) ??
+    asString(raw.provider) ??
+    fallbackProviderId;
+
+  const rawStatus = asString(source.status)?.toLowerCase();
   const onlineFlag =
-    typeof raw.online === 'boolean'
-      ? raw.online
-      : typeof raw.ok === 'boolean'
-        ? raw.ok
-        : typeof raw.healthy === 'boolean'
-          ? raw.healthy
+    typeof source.online === 'boolean'
+      ? source.online
+      : typeof source.ok === 'boolean'
+        ? source.ok
+        : typeof source.healthy === 'boolean'
+          ? source.healthy
           : undefined;
 
   let status: NormalizedStatus['status'] = 'unknown';
@@ -203,22 +270,97 @@ export function normalizeStatus(raw: unknown): NormalizedStatus {
   } else if (rawStatus === 'error' || rawStatus === 'failed' || rawStatus === 'timeout') {
     online = false;
     status = 'error';
-  } else {
-    online = null;
-    status = 'unknown';
   }
 
-  const latencyMs = asNumber(raw.latencyMs ?? raw.latency ?? raw.responseTimeMs ?? raw.pingMs);
-  const message = asString(raw.message ?? raw.error ?? raw.reason);
-  const checkedAt = asString(raw.checkedAt ?? raw.lastChecked ?? raw.updatedAt ?? raw.timestamp);
-  const credits = normalizeCreditInfo(raw, 'auto');
+  const latencyMs = asNumber(source.latencyMs ?? source.latency ?? source.responseTimeMs ?? source.pingMs);
+  const message = asString(source.message ?? source.errorMessage ?? source.error ?? source.reason);
+  const errorMessage = asString(source.errorMessage) ?? (online === false ? message : undefined);
+  const lastChecked = asString(source.lastChecked ?? source.checkedAt ?? source.updatedAt ?? source.timestamp);
+  const checkedAt = asString(source.checkedAt ?? source.lastChecked ?? source.updatedAt ?? source.timestamp);
+
+  const rawQuotaSource = asString(source.quotaSource)?.toLowerCase();
+  const quotaSource: NormalizedStatus['quotaSource'] =
+    rawQuotaSource === 'billing-api' || rawQuotaSource === 'billing'
+      ? 'billing-api'
+      : rawQuotaSource === 'rate-limit-header' || rawQuotaSource === 'rate-limit'
+        ? 'rate-limit-header'
+        : rawQuotaSource === 'manual'
+          ? 'manual'
+          : undefined;
+
+  const rawQuota = isRecord(source.quota) ? source.quota : undefined;
+  const remainingCredits = asNumber(source.remainingCredits ?? rawQuota?.remainingUsd);
+  const totalCredits = asNumber(source.totalCredits ?? rawQuota?.hardLimitUsd);
+  const usedCredits = asNumber(source.usedCredits ?? rawQuota?.usedUsd);
+  const creditUnit =
+    asString(source.creditUnit) ??
+    (remainingCredits !== undefined || totalCredits !== undefined ? 'USD' : undefined);
+
+  let rateLimitRemaining = asString(source.rateLimitRemaining);
+  if (!rateLimitRemaining && rawQuota) {
+    const remReq = asNumber(rawQuota.remainingRequests);
+    const limReq = asNumber(rawQuota.limitRequests);
+    const remTok = asNumber(rawQuota.remainingTokens);
+    const parts: string[] = [];
+    if (remReq !== undefined && limReq !== undefined) {
+      parts.push(`${remReq.toLocaleString('en-US')} / ${limReq.toLocaleString('en-US')} req`);
+    } else if (remReq !== undefined) {
+      parts.push(`${remReq.toLocaleString('en-US')} req`);
+    } else if (limReq !== undefined) {
+      parts.push(`Limit ${limReq.toLocaleString('en-US')} req`);
+    }
+    if (remTok !== undefined) {
+      parts.push(`${remTok.toLocaleString('en-US')} tokens`);
+    }
+    if (parts.length > 0) rateLimitRemaining = parts.join(' · ');
+  }
+
+  const quota = rawQuota
+    ? {
+        remainingRequests: asNumber(rawQuota.remainingRequests),
+        limitRequests: asNumber(rawQuota.limitRequests),
+        remainingTokens: asNumber(rawQuota.remainingTokens),
+        limitTokens: asNumber(rawQuota.limitTokens),
+        hardLimitUsd: asNumber(rawQuota.hardLimitUsd),
+        usedUsd: asNumber(rawQuota.usedUsd),
+        remainingUsd: asNumber(rawQuota.remainingUsd)
+      }
+    : undefined;
+
+  const credits = normalizeCreditInfo(source, 'auto');
+
+  const hasStatusData =
+    online !== null ||
+    status !== 'unknown' ||
+    latencyMs !== undefined ||
+    lastChecked !== undefined ||
+    message !== undefined ||
+    quotaSource !== undefined ||
+    remainingCredits !== undefined ||
+    totalCredits !== undefined ||
+    rateLimitRemaining !== undefined ||
+    credits !== undefined;
+
+  if (!hasStatusData) {
+    return undefined;
+  }
 
   return {
+    providerId,
     status,
     online,
     latencyMs,
     message,
+    errorMessage,
     checkedAt,
+    lastChecked,
+    quotaSource,
+    remainingCredits,
+    totalCredits,
+    usedCredits,
+    creditUnit,
+    rateLimitRemaining,
+    quota,
     credits
   };
 }
@@ -233,19 +375,20 @@ function normalizeModels(rawModels: unknown, configModels?: Record<string, OpenC
         result.push({
           key: item,
           name: asString(cfg?.name) ?? item,
-          modelID: asString(cfg?.id) ?? asString(cfg?.modelID) ?? item,
+          modelID: asString(cfg?.modelID) ?? asString(cfg?.id) ?? item,
           disabled: Boolean(cfg?.disabled),
           contextLimit: asNumber(cfg?.limit?.context),
           outputLimit: asNumber(cfg?.limit?.output),
           raw: cfg
         });
       } else if (isRecord(item)) {
-        const key = asString(item.key) ?? asString(item.id) ?? asString(item.modelID) ?? asString(item.name);
+        const key = asString(item.key) ?? asString(item.modelID) ?? asString(item.id) ?? asString(item.name);
         if (!key) continue;
         const cfg = configModels?.[key];
         const modelID =
           asString(item.modelID) ??
           asString(item.modelId) ??
+          asString(cfg?.modelID) ??
           asString(item.id) ??
           asString(cfg?.id) ??
           key;
@@ -348,7 +491,20 @@ export function normalizeProvider(raw: unknown): NormalizedProvider | null {
             envVarName
         );
 
-  const npm = asString(raw.npm) ?? asString(config?.npm) ?? asString(config?.package);
+  const packageName =
+    asString(raw.package) ??
+    asString(config?.package) ??
+    asString(raw.npm) ??
+    asString(config?.npm);
+  const npm = asString(raw.npm) ?? asString(config?.npm) ?? packageName;
+  const needsV2Migration =
+    typeof raw.needsV2Migration === 'boolean'
+      ? raw.needsV2Migration
+      : Boolean(
+          !asString(config?.package) ||
+            asString(config?.npm) ||
+            asString(config?.package)?.startsWith('@')
+        );
 
   const tags = Array.from(
     new Set([
@@ -358,7 +514,18 @@ export function normalizeProvider(raw: unknown): NormalizedProvider | null {
   );
 
   const models = normalizeModels(raw.models, config?.models);
-  const status = normalizeStatus(raw.status);
+  const status = normalizeStatus(raw.status, id);
+
+  const manualCreditNote = asString(rawMeta.manualCreditNote ?? rawMeta.notes ?? raw.notes);
+  const manualLimitUsed = asNumber(
+    rawMeta.manualLimitUsed ?? rawMeta.creditUsed ?? rawMeta.manualCreditUsed
+  );
+  const manualLimitTotal = asNumber(
+    rawMeta.manualLimitTotal ?? rawMeta.creditLimit ?? rawMeta.manualCreditLimit
+  );
+  const currency = asString(
+    rawMeta.currency ?? rawMeta.creditCurrency ?? rawMeta.manualCreditCurrency
+  );
 
   const meta: ExtendedProviderMeta = {
     ...rawMeta,
@@ -367,11 +534,15 @@ export function normalizeProvider(raw: unknown): NormalizedProvider | null {
     active,
     dashboardUrl: dashboardUrl ?? '',
     tags,
-    notes: asString(rawMeta.notes ?? raw.notes),
-    creditUsed: asNumber(rawMeta.creditUsed ?? rawMeta.manualCreditUsed),
-    creditLimit: asNumber(rawMeta.creditLimit ?? rawMeta.manualCreditLimit),
+    notes: manualCreditNote,
+    manualCreditNote,
+    creditUsed: manualLimitUsed,
+    manualLimitUsed,
+    creditLimit: manualLimitTotal,
+    manualLimitTotal,
     creditRemaining: asNumber(rawMeta.creditRemaining ?? rawMeta.manualCreditRemaining),
-    creditCurrency: asString(rawMeta.creditCurrency ?? rawMeta.manualCreditCurrency),
+    creditCurrency: currency,
+    currency,
     creditResetAt: asString(rawMeta.creditResetAt ?? rawMeta.manualCreditResetAt)
   };
 
@@ -384,7 +555,9 @@ export function normalizeProvider(raw: unknown): NormalizedProvider | null {
     envVarName,
     maskedApiKey,
     hasApiKey,
+    package: packageName,
     npm,
+    needsV2Migration,
     tags,
     models,
     status,
@@ -449,12 +622,34 @@ export async function fetchStatuses(refresh = false): Promise<Record<string, Nor
   const data = await request<unknown>(`/api/status${query}`, { method: 'GET' });
   const map: Record<string, NormalizedStatus> = {};
 
+  const assignEntry = (fallbackId: string | undefined, item: unknown) => {
+    if (!isRecord(item)) return;
+    const statusPayload = isRecord(item.status) ? item.status : item;
+    const id =
+      asString(statusPayload.providerId) ??
+      asString(item.providerId) ??
+      asString(item.id) ??
+      asString(item.provider) ??
+      fallbackId;
+    if (!id) return;
+    const normalized = normalizeStatus(item, id);
+    if (normalized) {
+      map[id] = {
+        ...normalized,
+        providerId: normalized.providerId ?? id
+      };
+    }
+  };
+
   const assignList = (items: unknown[]) => {
     for (const item of items) {
-      if (!isRecord(item)) continue;
-      const id = asString(item.id) ?? asString(item.providerId) ?? asString(item.provider);
-      if (!id) continue;
-      map[id] = normalizeStatus(item);
+      assignEntry(undefined, item);
+    }
+  };
+
+  const assignRecord = (record: UnknownRecord) => {
+    for (const [key, value] of Object.entries(record)) {
+      assignEntry(key, value);
     }
   };
 
@@ -464,6 +659,10 @@ export async function fetchStatuses(refresh = false): Promise<Record<string, Nor
   }
 
   if (isRecord(data)) {
+    if (isRecord(data.statuses)) {
+      assignRecord(data.statuses);
+      return map;
+    }
     if (Array.isArray(data.statuses)) {
       assignList(data.statuses);
       return map;
@@ -472,22 +671,20 @@ export async function fetchStatuses(refresh = false): Promise<Record<string, Nor
       assignList(data.providers);
       return map;
     }
+    if (isRecord(data.providers)) {
+      assignRecord(data.providers);
+      return map;
+    }
     if (Array.isArray(data.data)) {
       assignList(data.data);
       return map;
     }
-
-    const recordSource =
-      (isRecord(data.statuses) ? data.statuses : undefined) ??
-      (isRecord(data.providers) ? data.providers : undefined) ??
-      (isRecord(data.data) ? data.data : undefined) ??
-      data;
-
-    for (const [key, value] of Object.entries(recordSource)) {
-      if (isRecord(value)) {
-        map[key] = normalizeStatus(value);
-      }
+    if (isRecord(data.data)) {
+      assignRecord(data.data);
+      return map;
     }
+
+    assignRecord(data);
   }
 
   return map;
@@ -514,6 +711,24 @@ export async function upsertProvider(payload: UpsertProviderPayload): Promise<un
   });
 }
 
+export async function testProviderConnection(
+  payload: TestConnectionPayload
+): Promise<TestConnectionResult> {
+  return request<TestConnectionResult>('/api/providers/test-connection', {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function testProviderModelMessage(
+  payload: TestModelMessagePayload
+): Promise<TestModelMessageResult> {
+  return request<TestModelMessageResult>('/api/providers/test-model', {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
+}
+
 export async function updateProviderQuickMeta(
   provider: NormalizedProvider,
   patch: QuickMetaPatch
@@ -525,10 +740,14 @@ export async function updateProviderQuickMeta(
     active: provider.active,
     dashboardUrl: provider.dashboardUrl ?? provider.meta.dashboardUrl ?? '',
     creditUsed: patch.creditUsed,
+    manualLimitUsed: patch.creditUsed,
     creditLimit: patch.creditLimit,
+    manualLimitTotal: patch.creditLimit,
     creditCurrency: patch.creditCurrency,
+    currency: patch.creditCurrency,
     creditResetAt: patch.creditResetAt,
-    notes: patch.notes
+    notes: patch.notes,
+    manualCreditNote: patch.notes
   };
 
   try {
@@ -587,6 +806,89 @@ export async function deleteProvider(id: string): Promise<void> {
   });
 }
 
+export async function migrateProviderToV2(id: string): Promise<NormalizedProvider | null> {
+  const data = await request<{ provider?: unknown }>(
+    `/api/providers/${encodeURIComponent(id)}/migrate-v2`,
+    { method: 'POST' }
+  );
+  return data?.provider ? normalizeProvider(data.provider) : null;
+}
+
+export async function fetchGeminiAccounts(): Promise<GeminiAccountViewModel[]> {
+  const data = await request<{ accounts?: GeminiAccountViewModel[] }>('/api/gemini/accounts', {
+    method: 'GET'
+  });
+  return Array.isArray(data?.accounts) ? data.accounts : [];
+}
+
+export async function revealGeminiAccountToken(id: string): Promise<string> {
+  const data = await request<{ accessToken?: string }>(
+    `/api/gemini/accounts/${encodeURIComponent(id)}/reveal-token`,
+    { method: 'GET' }
+  );
+  return asString(data?.accessToken) ?? '';
+}
+
+export async function upsertGeminiAccount(
+  payload: UpsertGeminiAccountPayload
+): Promise<GeminiAccountViewModel> {
+  const data = await request<{ account: GeminiAccountViewModel }>('/api/gemini/accounts', {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
+  return data.account;
+}
+
+export async function deleteGeminiAccount(id: string): Promise<void> {
+  await request<unknown>(`/api/gemini/accounts/${encodeURIComponent(id)}`, {
+    method: 'DELETE'
+  });
+}
+
+export async function refreshGeminiAccount(
+  id: string
+): Promise<{ account: GeminiAccountViewModel; status: GeminiAccountStatus }> {
+  return request<{ account: GeminiAccountViewModel; status: GeminiAccountStatus }>(
+    `/api/gemini/accounts/${encodeURIComponent(id)}/refresh`,
+    { method: 'POST' }
+  );
+}
+
+export async function testGeminiAccountModel(
+  payload: TestGeminiModelPayload
+): Promise<TestGeminiModelResult> {
+  return request<TestGeminiModelResult>('/api/gemini/test-model', {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function startGeminiOAuth(
+  payload: StartGeminiOAuthPayload = {}
+): Promise<StartGeminiOAuthResult> {
+  return request<StartGeminiOAuthResult>('/api/gemini/oauth/start', {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function getGeminiOAuthStatus(state: string): Promise<GeminiOAuthStatusResult> {
+  return request<GeminiOAuthStatusResult>(
+    `/api/gemini/oauth/status/${encodeURIComponent(state)}`,
+    { method: 'GET' }
+  );
+}
+
+export async function exchangeGeminiOAuth(
+  payload: ExchangeGeminiOAuthPayload
+): Promise<GeminiAccountViewModel> {
+  const data = await request<{ account: GeminiAccountViewModel }>('/api/gemini/oauth/exchange', {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
+  return data.account;
+}
+
 export async function copyToClipboard(text: string): Promise<boolean> {
   if (!text) return false;
 
@@ -614,4 +916,161 @@ export async function copyToClipboard(text: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/* =========================================================================
+ * Analitik overview
+ * ========================================================================= */
+
+export async function fetchOverview(range: OverviewRange = '24h'): Promise<OverviewResponse> {
+  return request<OverviewResponse>(`/api/overview?range=${encodeURIComponent(range)}`, {
+    method: 'GET'
+  });
+}
+
+/* =========================================================================
+ * Riwayat health check
+ * ========================================================================= */
+
+export interface HealthLogFilter {
+  status?: HealthLogStatus | 'all';
+  providerId?: string;
+  source?: 'opencode' | 'gemini';
+  limit?: number;
+}
+
+export async function fetchHealthLogs(
+  filter: HealthLogFilter = {}
+): Promise<HealthLogListResponse> {
+  const params = new URLSearchParams();
+  if (filter.status && filter.status !== 'all') params.set('status', filter.status);
+  if (filter.providerId) params.set('providerId', filter.providerId);
+  if (filter.source) params.set('source', filter.source);
+  if (filter.limit) params.set('limit', String(filter.limit));
+  const query = params.toString();
+  return request<HealthLogListResponse>(`/api/logs${query ? `?${query}` : ''}`, {
+    method: 'GET'
+  });
+}
+
+export async function clearHealthLogs(): Promise<void> {
+  await request<unknown>('/api/logs', { method: 'DELETE' });
+}
+
+/* =========================================================================
+ * Routing dan fallback
+ * ========================================================================= */
+
+export interface RoutingTargets {
+  opencode: Array<RoutingNode & { source: 'opencode' }>;
+  gemini: Array<RoutingNode & { source: 'gemini' }>;
+}
+
+export interface RoutingResponse {
+  routing: RoutingConfig;
+  targets: RoutingTargets;
+}
+
+export async function fetchRouting(): Promise<RoutingResponse> {
+  return request<RoutingResponse>('/api/routing', { method: 'GET' });
+}
+
+export async function saveRouting(payload: RoutingSavePayload): Promise<RoutingConfig> {
+  const data = await request<{ routing: RoutingConfig }>('/api/routing', {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
+  return data.routing;
+}
+
+export async function applyRoutingDefault(node: RoutingNode): Promise<RoutingConfig> {
+  const data = await request<{ routing: RoutingConfig }>('/api/routing/apply-default', {
+    method: 'POST',
+    body: JSON.stringify({ node })
+  });
+  return data.routing;
+}
+
+export async function testRoutingChain(prompt?: string): Promise<RoutingTestResponse> {
+  return request<RoutingTestResponse>('/api/routing/test', {
+    method: 'POST',
+    body: JSON.stringify(prompt ? { prompt } : {})
+  });
+}
+
+/* =========================================================================
+ * Konfigurasi opencode.json
+ * ========================================================================= */
+
+export async function fetchConfigView(): Promise<ConfigFileView> {
+  return request<ConfigFileView>('/api/config', { method: 'GET' });
+}
+
+export async function validateConfigContent(
+  content: string
+): Promise<ConfigValidateResponse> {
+  return request<ConfigValidateResponse>('/api/config/validate', {
+    method: 'POST',
+    body: JSON.stringify({ content })
+  });
+}
+
+export async function saveConfigContent(content: string): Promise<ConfigFileView> {
+  const data = await request<{ success: boolean; config: ConfigFileView }>('/api/config', {
+    method: 'POST',
+    body: JSON.stringify({ content })
+  });
+  return data.config;
+}
+
+export async function fetchConfigBackups(): Promise<ConfigBackupInfo[]> {
+  const data = await request<{ backups: ConfigBackupInfo[] }>('/api/config/backups', {
+    method: 'GET'
+  });
+  return Array.isArray(data?.backups) ? data.backups : [];
+}
+
+export async function createConfigBackup(): Promise<ConfigBackupInfo | null> {
+  const data = await request<{ backup: ConfigBackupInfo | null }>('/api/config/backups', {
+    method: 'POST'
+  });
+  return data?.backup ?? null;
+}
+
+export async function restoreConfigBackup(name: string): Promise<ConfigFileView> {
+  const data = await request<{ success: boolean; config: ConfigFileView }>(
+    `/api/config/backups/${encodeURIComponent(name)}/restore`,
+    { method: 'POST' }
+  );
+  return data.config;
+}
+
+export async function exportConfig(): Promise<{ path: string; content: string }> {
+  return request<{ path: string; content: string }>('/api/config/export', { method: 'GET' });
+}
+
+/* =========================================================================
+ * Playground dan uji model
+ * ========================================================================= */
+
+export async function compareModels(
+  payload: PlaygroundComparePayload
+): Promise<PlaygroundCompareResponse> {
+  return request<PlaygroundCompareResponse>('/api/playground/compare', {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function testModelTarget(payload: {
+  source?: 'opencode' | 'gemini';
+  providerId?: string;
+  accountId?: string;
+  modelKey: string;
+  prompt: string;
+}): Promise<PlaygroundCompareResult> {
+  return request<PlaygroundCompareResult>('/api/test-model', {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
 }

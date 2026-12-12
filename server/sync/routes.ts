@@ -1,15 +1,14 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { EXCLUDED_PROVIDERS } from '../../shared/types.js';
-import type { UpsertProviderPayload, OpenCodeProviderConfig } from '../../shared/types.js';
+import type { UpsertProviderPayload } from '../../shared/types.js';
 import {
   getProvidersForDashboard,
-  getProviderById,
   upsertProvider,
   deleteProvider,
+  migrateProviderToV2,
   revealApiKey,
   maskApiKey,
-  storeApiKeyInEnv,
 } from './opencodeSync.js';
 
 const upsertProviderSchema = z.object({
@@ -35,8 +34,20 @@ const upsertProviderSchema = z.object({
   meta: z.object({
     name: z.string().optional(),
     active: z.boolean().optional(),
-    dashboardUrl: z.string().url().optional(),
-  }).optional(),
+    dashboardUrl: z.string().optional(),
+    tags: z.array(z.string()).optional(),
+    manualCreditNote: z.string().optional(),
+    manualLimitTotal: z.number().optional(),
+    manualLimitUsed: z.number().optional(),
+    currency: z.string().optional(),
+    notes: z.string().optional(),
+    creditUsed: z.number().optional(),
+    creditLimit: z.number().optional(),
+    creditRemaining: z.number().optional(),
+    creditCurrency: z.string().optional(),
+    creditResetAt: z.string().optional(),
+  }).passthrough().optional(),
+  dashboardUrl: z.string().optional().default(''),
 });
 
 export async function registerSyncRoutes(app: FastifyInstance): Promise<void> {
@@ -72,20 +83,7 @@ export async function registerSyncRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(403).send({ error: 'Cannot modify excluded provider' });
     }
 
-    const providerConfig = payload.config as OpenCodeProviderConfig;
-
-    if (providerConfig.settings?.apiKey && typeof providerConfig.settings.apiKey === 'string') {
-      const apiKey = providerConfig.settings.apiKey;
-      if (!apiKey.startsWith('env:')) {
-        const envVarName = `${payload.id.toUpperCase().replace(/-/g, '_')}_API_KEY`;
-        storeApiKeyInEnv(payload.id, envVarName, apiKey);
-      }
-    } else if (providerConfig.apiKey && typeof providerConfig.apiKey === 'string') {
-      const envVarName = `${payload.id.toUpperCase().replace(/-/g, '_')}_API_KEY`;
-      storeApiKeyInEnv(payload.id, envVarName, providerConfig.apiKey);
-    }
-
-    const mergedProvider = upsertProvider(payload);
+    const mergedProvider = await upsertProvider(payload);
 
     return reply.code(201).send({ provider: mergedProvider });
   });
@@ -97,11 +95,26 @@ export async function registerSyncRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(403).send({ error: 'Cannot delete excluded provider' });
     }
 
-    const deleted = deleteProvider(id);
+    const deleted = await deleteProvider(id);
     if (!deleted) {
       return reply.code(404).send({ error: 'Provider not found' });
     }
 
     return reply.send({ success: true });
+  });
+
+  app.post('/api/providers/:id/migrate-v2', async (request, reply) => {
+    const { id } = request.params as { id: string };
+
+    if (EXCLUDED_PROVIDERS.includes(id as typeof EXCLUDED_PROVIDERS[number])) {
+      return reply.code(403).send({ error: 'Cannot migrate excluded provider' });
+    }
+
+    const migrated = await migrateProviderToV2(id);
+    if (!migrated) {
+      return reply.code(404).send({ error: 'Provider not found' });
+    }
+
+    return reply.send({ provider: migrated });
   });
 }

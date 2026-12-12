@@ -1,15 +1,28 @@
 import dotenv from 'dotenv';
+import { lookup } from 'node:dns/promises';
 import { readFile } from 'node:fs/promises';
+import { BlockList, isIP } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { performance } from 'node:perf_hooks';
 import {
   EXCLUDED_PROVIDERS,
   type OpenCodeConfigFile,
   type OpenCodeProviderConfig,
-  type ProviderStatusInfo
+  type ProviderQuota,
+  type ProviderStatusInfo,
+  type QuotaSource,
+  type TestConnectionPayload,
+  type TestConnectionResult,
+  type TestModelMessagePayload,
+  type TestModelMessageResult
 } from '../../shared/types.js';
 
+export type { ProviderQuota };
+
 export const PROBE_TIMEOUT_MS = 8000;
+export const QUOTA_PROBE_TIMEOUT_MS = 5000;
+const ONE_API_QUOTA_DIVISOR = 500000;
 
 export interface ProbeTarget {
   id: string;
@@ -19,12 +32,21 @@ export interface ProbeTarget {
   headers: Record<string, string>;
 }
 
-export interface ProviderQuota {
-  remainingRequests?: number;
-  remainingTokens?: number;
-  hardLimitUsd?: number;
-  usedUsd?: number;
-  remainingUsd?: number;
+export interface BillingProbeData extends ProviderQuota {
+  remainingCredits?: number;
+  totalCredits?: number;
+  usedCredits?: number;
+  creditUnit: string;
+}
+
+export interface AutoQuotaResult {
+  quotaSource: QuotaSource;
+  remainingCredits?: number;
+  totalCredits?: number;
+  usedCredits?: number;
+  creditUnit?: string;
+  rateLimitRemaining?: string;
+  quota?: ProviderQuota;
 }
 
 export interface ProviderProbeResult extends ProviderStatusInfo {
@@ -32,7 +54,7 @@ export interface ProviderProbeResult extends ProviderStatusInfo {
   online: boolean;
   latencyMs?: number;
   httpStatus?: number;
-  quotaSource: 'billing' | 'rate-limit' | 'manual';
+  quotaSource: QuotaSource;
   quota?: ProviderQuota;
 }
 
@@ -46,7 +68,46 @@ const REQUEST_HEADERS = [
   'x-ratelimit-remaining',
   'ratelimit-remaining'
 ] as const;
+const LIMIT_REQUEST_HEADERS = [
+  'x-ratelimit-limit-requests',
+  'x-ratelimit-limit',
+  'ratelimit-limit'
+] as const;
 const TOKEN_HEADERS = ['x-ratelimit-remaining-tokens'] as const;
+const LIMIT_TOKEN_HEADERS = ['x-ratelimit-limit-tokens'] as const;
+const BLOCKED_NETWORKS = new BlockList();
+
+for (const [network, prefix] of [
+  ['0.0.0.0', 8],
+  ['10.0.0.0', 8],
+  ['100.64.0.0', 10],
+  ['127.0.0.0', 8],
+  ['169.254.0.0', 16],
+  ['172.16.0.0', 12],
+  ['192.0.0.0', 24],
+  ['192.0.2.0', 24],
+  ['192.88.99.0', 24],
+  ['192.168.0.0', 16],
+  ['198.18.0.0', 15],
+  ['198.51.100.0', 24],
+  ['203.0.113.0', 24],
+  ['224.0.0.0', 4],
+  ['240.0.0.0', 4]
+] as const) {
+  BLOCKED_NETWORKS.addSubnet(network, prefix, 'ipv4');
+}
+
+for (const [network, prefix] of [
+  ['::', 128],
+  ['::1', 128],
+  ['::ffff:0:0', 96],
+  ['fc00::', 7],
+  ['fe80::', 10],
+  ['ff00::', 8],
+  ['2001:db8::', 32]
+] as const) {
+  BLOCKED_NETWORKS.addSubnet(network, prefix, 'ipv6');
+}
 
 // ---------- Konfigurasi ----------
 
@@ -80,16 +141,33 @@ export function toProbeTargets(config: OpenCodeConfigFile, env: Env): ProbeTarge
 
   return Object.entries(providers)
     .filter(([id]) => !excluded.has(id))
-    .map(([id, provider]) => ({
-      id,
-      name: provider.name ?? id,
-      baseURL: provider.settings?.baseURL ?? provider.baseURL,
-      apiKey: resolveSecret(provider.settings?.apiKey ?? provider.apiKey, env),
-      headers: {
-        ...resolveHeaders(provider.settings?.headers, env),
-        ...resolveHeaders(provider.headers, env)
-      }
-    }));
+    .map(([id, provider]) => {
+      const rawBaseURL =
+        provider.settings?.baseURL ?? provider.options?.baseURL ?? provider.baseURL;
+      const rawApiKey =
+        provider.settings?.apiKey ?? provider.options?.apiKey ?? provider.apiKey;
+      const envFallbackKey = (provider.env ?? [])
+        .map((envName) => env[envName])
+        .find((val): val is string => typeof val === 'string' && val.length > 0);
+      const resolvedApiKey =
+        resolveSecret(rawApiKey, env) ??
+        (rawApiKey && /^env:([A-Za-z_][A-Za-z0-9_]*)$/.test(rawApiKey.trim())
+          ? env[rawApiKey.trim().slice(4)] || undefined
+          : undefined) ??
+        envFallbackKey;
+
+      return {
+        id,
+        name: provider.name ?? id,
+        baseURL: resolveSecret(rawBaseURL, env),
+        apiKey: resolvedApiKey,
+        headers: {
+          ...resolveHeaders(provider.settings?.headers, env),
+          ...resolveHeaders(provider.options?.headers, env),
+          ...resolveHeaders(provider.headers, env)
+        }
+      };
+    });
 }
 
 async function readOptionalFile(filePath: string): Promise<string | undefined> {
@@ -111,6 +189,616 @@ export async function loadProbeTargets(configDir: string = resolveConfigDir()): 
   return toProbeTargets(JSON.parse(rawConfig) as OpenCodeConfigFile, { ...fileEnv, ...process.env });
 }
 
+async function loadConnectionEnvironment(): Promise<Env> {
+  const rawEnv = await readOptionalFile(path.join(resolveConfigDir(), '.env'));
+  const fileEnv = rawEnv ? dotenv.parse(rawEnv) : {};
+  return { ...fileEnv, ...process.env };
+}
+
+function resolveConnectionSecret(value: string | undefined, env: Env): string {
+  if (!value) return '';
+  const trimmed = value.trim();
+  const envMatch = ENV_REF.exec(trimmed) ?? /^env:([A-Za-z_][A-Za-z0-9_]*)$/.exec(trimmed);
+  return envMatch ? env[envMatch[1]] ?? '' : value;
+}
+
+async function loadRegisteredProviderConfig(
+  providerId: string | undefined
+): Promise<OpenCodeProviderConfig | undefined> {
+  if (!providerId) return undefined;
+  const rawConfig = await readOptionalFile(path.join(resolveConfigDir(), 'opencode.json'));
+  if (!rawConfig) return undefined;
+  const config = JSON.parse(rawConfig) as OpenCodeConfigFile;
+  return (config.providers ?? config.provider ?? {})[providerId];
+}
+
+async function resolveTestApiKey(
+  payload: TestConnectionPayload,
+  env: Env,
+  provider?: OpenCodeProviderConfig
+): Promise<string> {
+  if (payload.apiKey?.trim()) {
+    return resolveConnectionSecret(payload.apiKey, env);
+  }
+
+  if (payload.envVarName) {
+    const key = env[payload.envVarName];
+    if (key) return key;
+  }
+
+  if (provider) {
+    const configuredKey = resolveConnectionSecret(
+      provider.settings?.apiKey ?? provider.options?.apiKey ?? provider.apiKey,
+      env
+    );
+    if (configuredKey) return configuredKey;
+
+    for (const envName of provider.env ?? []) {
+      if (env[envName]) return env[envName]!;
+    }
+  }
+
+  if (!payload.providerId) return '';
+  const conventionalEnvName = `${payload.providerId.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}_API_KEY`;
+  return env[conventionalEnvName] ?? '';
+}
+
+function resolveConfiguredValue(value: unknown, env: Env): unknown {
+  if (typeof value === 'string') {
+    const match = ENV_REF.exec(value.trim()) ?? /^env:([A-Za-z_][A-Za-z0-9_]*)$/.exec(value.trim());
+    return match && env[match[1]] !== undefined ? env[match[1]] : value;
+  }
+  if (Array.isArray(value)) return value.map((item) => resolveConfiguredValue(item, env));
+  if (isRecord(value)) {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, resolveConfiguredValue(item, env)])
+    );
+  }
+  return value;
+}
+
+function getProviderHeaders(
+  provider: OpenCodeProviderConfig | undefined,
+  env: Env,
+  overrides?: Record<string, string>
+): Record<string, string> {
+  return {
+    ...resolveHeaders(provider?.settings?.headers, env),
+    ...resolveHeaders(provider?.options?.headers, env),
+    ...resolveHeaders(provider?.headers, env),
+    ...overrides
+  };
+}
+
+function getProviderBody(
+  provider: OpenCodeProviderConfig | undefined,
+  env: Env
+): Record<string, unknown> {
+  const asResolvedRecord = (value: unknown) => {
+    const resolved = resolveConfiguredValue(value, env);
+    return isRecord(resolved) ? resolved : {};
+  };
+  return {
+    ...asResolvedRecord(provider?.settings?.body),
+    ...asResolvedRecord(provider?.options?.body),
+    ...asResolvedRecord(provider?.body)
+  };
+}
+
+function getProviderBaseURL(
+  provider: OpenCodeProviderConfig | undefined,
+  override: string | undefined,
+  env: Env
+): string {
+  const rawBaseURL = override?.trim() ||
+    provider?.settings?.baseURL ||
+    provider?.options?.baseURL ||
+    provider?.baseURL ||
+    '';
+  return resolveConnectionSecret(rawBaseURL, env);
+}
+
+function getProviderPackageName(
+  provider: OpenCodeProviderConfig | undefined,
+  override?: string
+): string {
+  return override?.trim() || provider?.package || provider?.npm || '';
+}
+
+function getFirstActiveModelId(provider: OpenCodeProviderConfig | undefined): string | undefined {
+  for (const [key, model] of Object.entries(provider?.models ?? {})) {
+    if (model.disabled === true) continue;
+    const modelID = model.modelID ?? model.id;
+    return typeof modelID === 'string' && modelID.trim() ? modelID : key;
+  }
+  return undefined;
+}
+
+function cleanBaseURL(baseURL: string): string {
+  return baseURL
+    .trim()
+    .replace(/\/+$/, '')
+    .replace(/\/(?:chat\/completions|responses)$/i, '')
+    .replace(/\/+$/, '');
+}
+
+function parseHttpURL(baseURL: string): URL | undefined {
+  try {
+    const url = new URL(baseURL);
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return undefined;
+    return url;
+  } catch {
+    return undefined;
+  }
+}
+
+async function isProviderUrlAllowed(url: URL): Promise<boolean> {
+  return process.env.DEPLOY_MODE !== 'vps' || isPublicNetworkHost(url.hostname);
+}
+
+async function isPublicNetworkHost(hostname: string): Promise<boolean> {
+  const host = hostname.replace(/^\[|\]$/g, '').toLowerCase().replace(/\.$/, '');
+  if (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal')
+  ) {
+    return false;
+  }
+
+  const addresses = isIP(host)
+    ? [{ address: host }]
+    : await lookup(host, { all: true, verbatim: true });
+
+  return addresses.length > 0 && addresses.every(({ address }) => {
+    const version = isIP(address);
+    return version !== 0 &&
+      !BLOCKED_NETWORKS.check(address, version === 4 ? 'ipv4' : 'ipv6');
+  });
+}
+
+export async function testProviderConnection(
+  payload: TestConnectionPayload
+): Promise<TestConnectionResult> {
+  let env: Env;
+  let provider: OpenCodeProviderConfig | undefined;
+  try {
+    env = await loadConnectionEnvironment();
+    provider = await loadRegisteredProviderConfig(payload.providerId);
+  } catch {
+    return {
+      success: false,
+      latencyMs: 0,
+      message: 'Gagal membaca konfigurasi provider atau file .env.'
+    };
+  }
+
+  const cleanBaseUrl = cleanBaseURL(getProviderBaseURL(provider, payload.baseURL, env));
+  if (!cleanBaseUrl) {
+    return { success: false, latencyMs: 0, message: 'Base URL provider belum diatur.' };
+  }
+  const url = parseHttpURL(cleanBaseUrl);
+  if (!url) return { success: false, latencyMs: 0, message: 'Base URL harus berupa URL HTTP(S) valid.' };
+
+  const started = performance.now();
+  try {
+    if (!(await isProviderUrlAllowed(url))) {
+      return {
+        success: false,
+        latencyMs: Math.round(performance.now() - started),
+        message: 'Alamat provider mengarah ke jaringan lokal atau privat dan tidak dapat diuji.'
+      };
+    }
+  } catch {
+    return {
+      success: false, latencyMs: Math.round(performance.now() - started),
+      message: 'Host provider tidak dapat diverifikasi melalui DNS.'
+    };
+  }
+
+  const resolvedKey = await resolveTestApiKey(payload, env, provider);
+  const headers = {
+    Authorization: `Bearer ${resolvedKey}`,
+    ...getProviderHeaders(provider, env, payload.headers)
+  };
+  const configuredBody = getProviderBody(provider, env);
+  const packageName = getProviderPackageName(provider, payload.packageName);
+
+  const requestOptions: RequestInit = {
+    headers,
+    redirect: 'manual',
+    signal: AbortSignal.timeout(PROBE_TIMEOUT_MS)
+  };
+
+  let response: Response;
+  try {
+    response = await fetch(`${cleanBaseUrl}/models`, requestOptions);
+  } catch (error) {
+    const latencyMs = Math.round(performance.now() - started);
+    const isTimeout = error instanceof Error && error.name === 'TimeoutError';
+    return {
+      success: false,
+      latencyMs,
+      message: isTimeout
+        ? `Timeout setelah ${PROBE_TIMEOUT_MS}ms. Periksa koneksi dan alamat provider.`
+        : 'Tidak dapat terhubung ke provider. Periksa Base URL dan koneksi jaringan.'
+    };
+  }
+
+  if (response.ok) {
+    const latencyMs = Math.round(performance.now() - started);
+    const detectedModels = await readDetectedModels(response);
+    const autoQuota = await resolveAutoQuota(
+      cleanBaseUrl,
+      headers,
+      response.headers,
+      fetch,
+      QUOTA_PROBE_TIMEOUT_MS,
+      true
+    );
+    return {
+      success: true,
+      latencyMs,
+      statusCode: response.status,
+      message: 'Koneksi berhasil',
+      ...(detectedModels ? { detectedModels } : {}),
+      ...autoQuota
+    };
+  }
+
+  if (response.status !== 404 && response.status !== 405) {
+    const latencyMs = Math.round(performance.now() - started);
+    const message = await getConnectionFailureMessage(response);
+    const autoQuota = await resolveAutoQuota(
+      cleanBaseUrl,
+      headers,
+      response.headers,
+      fetch,
+      QUOTA_PROBE_TIMEOUT_MS,
+      false
+    );
+    return {
+      success: false,
+      latencyMs,
+      statusCode: response.status,
+      message,
+      ...autoQuota
+    };
+  }
+
+  await response.body?.cancel().catch(() => undefined);
+  const useResponses = packageName.toLowerCase().includes('responses');
+  const fallbackPath = useResponses ? '/responses' : '/chat/completions';
+  const fallbackUrl = `${cleanBaseUrl}${fallbackPath}`;
+  const testModel = payload.testModel?.trim() || getFirstActiveModelId(provider) || 'gpt-4o-mini';
+
+  let fallbackResponse: Response;
+  try {
+    fallbackResponse = await fetch(fallbackUrl, {
+      ...requestOptions,
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...configuredBody,
+        model: testModel,
+        messages: [{ role: 'user', content: 'hi' }],
+        max_tokens: 1
+      }),
+      signal: AbortSignal.timeout(PROBE_TIMEOUT_MS)
+    });
+  } catch (error) {
+    const latencyMs = Math.round(performance.now() - started);
+    const isTimeout = error instanceof Error && error.name === 'TimeoutError';
+    return {
+      success: false,
+      latencyMs,
+      message: isTimeout
+        ? `Timeout setelah ${PROBE_TIMEOUT_MS}ms. Periksa koneksi dan alamat provider.`
+        : 'Tidak dapat terhubung ke endpoint fallback provider.'
+    };
+  }
+
+  if (fallbackResponse.ok) {
+    const latencyMs = Math.round(performance.now() - started);
+    await fallbackResponse.body?.cancel().catch(() => undefined);
+    const autoQuota = await resolveAutoQuota(
+      cleanBaseUrl,
+      headers,
+      fallbackResponse.headers,
+      fetch,
+      QUOTA_PROBE_TIMEOUT_MS,
+      true
+    );
+    return {
+      success: true,
+      latencyMs,
+      statusCode: fallbackResponse.status,
+      message: 'Koneksi terhubung (via endpoint chat, /models tidak tersedia)',
+      ...autoQuota
+    };
+  }
+
+  const fallbackError = await getResponseErrorText(fallbackResponse);
+  if (fallbackResponse.status === 400 && isModelNotFoundError(fallbackError)) {
+    const latencyMs = Math.round(performance.now() - started);
+    const autoQuota = await resolveAutoQuota(
+      cleanBaseUrl,
+      headers,
+      fallbackResponse.headers,
+      fetch,
+      QUOTA_PROBE_TIMEOUT_MS,
+      true
+    );
+    return {
+      success: true,
+      latencyMs,
+      statusCode: fallbackResponse.status,
+      message: 'Koneksi terhubung (via endpoint chat, /models tidak tersedia)',
+      ...autoQuota
+    };
+  }
+
+  const latencyMs = Math.round(performance.now() - started);
+  const failureMessage = getConnectionFailureMessageForStatus(
+    fallbackResponse.status,
+    fallbackError,
+    fallbackPath
+  );
+  const autoQuota = await resolveAutoQuota(
+    cleanBaseUrl,
+    headers,
+    fallbackResponse.headers,
+    fetch,
+    QUOTA_PROBE_TIMEOUT_MS,
+    false
+  );
+  return {
+    success: false,
+    latencyMs,
+    statusCode: fallbackResponse.status,
+    message: failureMessage,
+    ...autoQuota
+  };
+}
+
+export async function testModelMessage(
+  payload: TestModelMessagePayload
+): Promise<TestModelMessageResult> {
+  let env: Env;
+  let provider: OpenCodeProviderConfig | undefined;
+  try {
+    env = await loadConnectionEnvironment();
+    provider = await loadRegisteredProviderConfig(payload.providerId);
+  } catch {
+    return {
+      success: false,
+      latencyMs: 0,
+      statusCode: 500,
+      errorMessage: 'Gagal membaca konfigurasi provider atau file .env.'
+    };
+  }
+
+  if (!provider) {
+    return {
+      success: false,
+      latencyMs: 0,
+      statusCode: 404,
+      errorMessage: 'Provider tidak ditemukan di opencode.json.'
+    };
+  }
+
+  const cleanBaseUrl = cleanBaseURL(getProviderBaseURL(provider, undefined, env));
+  const url = parseHttpURL(cleanBaseUrl);
+  if (!url) {
+    return {
+      success: false,
+      latencyMs: 0,
+      errorMessage: 'Base URL provider harus berupa URL HTTP(S) valid.'
+    };
+  }
+
+  const started = performance.now();
+  try {
+    if (!(await isProviderUrlAllowed(url))) {
+      return {
+        success: false,
+        latencyMs: Math.round(performance.now() - started),
+        errorMessage: 'Alamat provider mengarah ke jaringan lokal atau privat dan tidak dapat diuji.'
+      };
+    }
+  } catch {
+    return {
+      success: false,
+      latencyMs: Math.round(performance.now() - started),
+      errorMessage: 'Host provider tidak dapat diverifikasi melalui DNS.'
+    };
+  }
+
+  const apiKey = await resolveTestApiKey({ providerId: payload.providerId }, env, provider);
+  if (!apiKey) {
+    return {
+      success: false,
+      latencyMs: Math.round(performance.now() - started),
+      errorMessage: 'API key provider tidak ditemukan.'
+    };
+  }
+
+  const modelConfig = provider.models?.[payload.modelKey];
+  const configuredModelID = modelConfig?.modelID ?? modelConfig?.id;
+  const targetModel =
+    typeof configuredModelID === 'string' && configuredModelID.trim()
+      ? configuredModelID
+      : payload.modelKey;
+  const packageName = getProviderPackageName(provider);
+  const useResponses = packageName.toLowerCase().includes('responses');
+  const endpoint = useResponses ? '/responses' : '/chat/completions';
+  const headers = {
+    'Content-Type': 'application/json',
+    ...getProviderHeaders(provider, env),
+    Authorization: `Bearer ${apiKey}`
+  };
+  const body = getProviderBody(provider, env);
+  const requestBody = useResponses
+    ? { ...body, model: targetModel, input: payload.prompt }
+    : {
+        ...body,
+        model: targetModel,
+        messages: [{ role: 'user', content: payload.prompt }],
+        max_tokens: 64
+      };
+
+  let response: Response;
+  try {
+    response = await fetch(`${cleanBaseUrl}${endpoint}`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(requestBody),
+      redirect: 'manual',
+      signal: AbortSignal.timeout(15000)
+    });
+  } catch (error) {
+    const latencyMs = Math.round(performance.now() - started);
+    const isTimeout = error instanceof Error && error.name === 'TimeoutError';
+    return {
+      success: false,
+      latencyMs,
+      errorMessage: isTimeout
+        ? 'Timeout setelah 15000ms saat mengirim pesan uji.'
+        : 'Tidak dapat terhubung ke endpoint model provider.'
+    };
+  }
+
+  if (!response.ok) {
+    const errorText = await getResponseErrorText(response);
+    return {
+      success: false,
+      latencyMs: Math.round(performance.now() - started),
+      statusCode: response.status,
+      errorMessage: getConnectionFailureMessageForStatus(response.status, errorText, endpoint)
+    };
+  }
+
+  try {
+    const body: unknown = await response.json();
+    const replyText = extractReplyText(body);
+    return {
+      success: true,
+      latencyMs: Math.round(performance.now() - started),
+      statusCode: response.status,
+      ...(replyText !== undefined ? { replyText } : {})
+    };
+  } catch {
+    return {
+      success: false,
+      latencyMs: Math.round(performance.now() - started),
+      statusCode: response.status,
+      errorMessage: 'Provider mengembalikan respons yang bukan JSON valid.'
+    };
+  }
+}
+
+function extractReplyText(body: unknown): string | undefined {
+  if (!isRecord(body)) return undefined;
+  if (typeof body.output_text === 'string') return body.output_text;
+
+  const choices = body.choices;
+  if (Array.isArray(choices) && isRecord(choices[0])) {
+    const message = choices[0].message;
+    if (isRecord(message)) {
+      if (typeof message.content === 'string') return message.content;
+      if (Array.isArray(message.content)) {
+        const text = message.content
+          .filter(isRecord)
+          .map((part) => part.text)
+          .filter((part): part is string => typeof part === 'string')
+          .join('');
+        if (text) return text;
+      }
+    }
+  }
+
+  if (Array.isArray(body.output) && isRecord(body.output[0])) {
+    const content = body.output[0].content;
+    if (Array.isArray(content)) {
+      const text = content
+        .filter(isRecord)
+        .map((part) => part.text)
+        .filter((part): part is string => typeof part === 'string')
+        .join('');
+      if (text) return text;
+    }
+  }
+
+  return undefined;
+}
+
+async function readDetectedModels(response: Response): Promise<string[] | undefined> {
+  try {
+    const body: unknown = await response.json();
+    if (!isRecord(body) || !Array.isArray(body.data)) return undefined;
+    return Array.from(
+      new Set(
+        body.data
+          .filter(isRecord)
+          .map((model) => model.id)
+          .filter((id): id is string => typeof id === 'string' && id.length > 0)
+      )
+    );
+  } catch {
+    return undefined;
+  }
+}
+
+async function getResponseErrorText(response: Response): Promise<string> {
+  try {
+    const text = await response.text();
+    if (!text) return '';
+    try {
+      const body: unknown = JSON.parse(text);
+      if (isRecord(body)) {
+        const error = body.error;
+        if (typeof error === 'string') return error;
+        if (isRecord(error) && typeof error.message === 'string') return error.message;
+        if (typeof body.message === 'string') return body.message;
+      }
+    } catch {
+      return text;
+    }
+    return text;
+  } catch {
+    return '';
+  }
+}
+
+function isModelNotFoundError(message: string): boolean {
+  return /model.{0,60}(not found|does not exist|doesn't exist|unknown|invalid)|(?:not found|unknown|invalid).{0,60}model/i.test(
+    message
+  );
+}
+
+function getConnectionFailureMessageForStatus(
+  statusCode: number,
+  errorText: string,
+  endpoint: string
+): string {
+  if (statusCode === 401 || statusCode === 403) {
+    return `API key ditolak (HTTP ${statusCode}). Periksa API key dan izin akses.`;
+  }
+  if (statusCode === 404 || statusCode === 405) {
+    return `Endpoint ${endpoint} tidak tersedia (HTTP ${statusCode}). Periksa Base URL.`;
+  }
+  if (statusCode === 429) return 'Provider membatasi permintaan (HTTP 429). Coba lagi nanti.';
+  if (statusCode >= 500) return `Server provider mengalami gangguan (HTTP ${statusCode}).`;
+  if (errorText) return `Provider menolak permintaan (HTTP ${statusCode}): ${errorText.slice(0, 240)}`;
+  return `Permintaan ditolak oleh provider (HTTP ${statusCode}).`;
+}
+
+async function getConnectionFailureMessage(response: Response): Promise<string> {
+  const errorText = await getResponseErrorText(response);
+  return getConnectionFailureMessageForStatus(response.status, errorText, '/models');
+}
+
 // ---------- Kuota ----------
 
 // Mendukung angka biasa ("120") maupun format terstruktur ("remaining=120" / "r=120").
@@ -130,25 +818,72 @@ function firstHeaderNumber(headers: Headers, names: readonly string[]): number |
 
 export function parseRateLimit(headers: Headers): ProviderQuota | undefined {
   const remainingRequests = firstHeaderNumber(headers, REQUEST_HEADERS);
+  const limitRequests = firstHeaderNumber(headers, LIMIT_REQUEST_HEADERS);
   const remainingTokens = firstHeaderNumber(headers, TOKEN_HEADERS);
-  if (remainingRequests === undefined && remainingTokens === undefined) return undefined;
-  return { remainingRequests, remainingTokens };
+  const limitTokens = firstHeaderNumber(headers, LIMIT_TOKEN_HEADERS);
+  if (
+    remainingRequests === undefined &&
+    limitRequests === undefined &&
+    remainingTokens === undefined &&
+    limitTokens === undefined
+  ) {
+    return undefined;
+  }
+  const quota: ProviderQuota = {};
+  if (remainingRequests !== undefined) quota.remainingRequests = remainingRequests;
+  if (limitRequests !== undefined) quota.limitRequests = limitRequests;
+  if (remainingTokens !== undefined) quota.remainingTokens = remainingTokens;
+  if (limitTokens !== undefined) quota.limitTokens = limitTokens;
+  return quota;
+}
+
+export function formatRateLimitRemaining(rateLimit?: ProviderQuota): string | undefined {
+  if (!rateLimit) return undefined;
+  const parts: string[] = [];
+
+  if (rateLimit.remainingRequests !== undefined && rateLimit.limitRequests !== undefined) {
+    parts.push(
+      `${rateLimit.remainingRequests.toLocaleString('en-US')} / ${rateLimit.limitRequests.toLocaleString('en-US')} req`
+    );
+  } else if (rateLimit.remainingRequests !== undefined) {
+    parts.push(`${rateLimit.remainingRequests.toLocaleString('en-US')} req`);
+  } else if (rateLimit.limitRequests !== undefined) {
+    parts.push(`Limit ${rateLimit.limitRequests.toLocaleString('en-US')} req`);
+  }
+
+  if (rateLimit.remainingTokens !== undefined && rateLimit.limitTokens !== undefined) {
+    parts.push(
+      `${rateLimit.remainingTokens.toLocaleString('en-US')} / ${rateLimit.limitTokens.toLocaleString('en-US')} tokens`
+    );
+  } else if (rateLimit.remainingTokens !== undefined) {
+    parts.push(`${rateLimit.remainingTokens.toLocaleString('en-US')} tokens`);
+  }
+
+  return parts.length > 0 ? parts.join(' · ') : undefined;
 }
 
 function toNumber(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
 
+function roundUsd(value: number): number {
+  return Math.round(value * 10000) / 10000;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function isoDay(date: Date): string {
   return date.toISOString().slice(0, 10);
 }
 
-function billingRoot(baseURL: string): string {
-  return /\/v1$/i.test(baseURL) ? baseURL : `${baseURL}/v1`;
+function getOrigin(baseURL: string): string | undefined {
+  try {
+    return new URL(baseURL).origin;
+  } catch {
+    return undefined;
+  }
 }
 
 // Hanya membaca body JSON; respons lain (mis. halaman HTML fallback) dibuang tanpa dibaca.
@@ -159,7 +894,11 @@ async function getJson(
   timeoutMs: number
 ): Promise<unknown> {
   try {
-    const response = await fetchImpl(url, { method: 'GET', headers, signal: AbortSignal.timeout(timeoutMs) });
+    const response = await fetchImpl(url, {
+      method: 'GET',
+      headers,
+      signal: AbortSignal.timeout(timeoutMs)
+    });
     const isJson = response.headers.get('content-type')?.includes('json') ?? false;
     if (!response.ok || !isJson) {
       await response.body?.cancel().catch(() => undefined);
@@ -176,33 +915,166 @@ export async function probeBilling(
   baseURL: string,
   headers: Record<string, string>,
   fetchImpl: FetchLike = fetch,
-  timeoutMs: number = PROBE_TIMEOUT_MS
-): Promise<ProviderQuota | undefined> {
-  const root = `${billingRoot(baseURL)}/dashboard/billing`;
-  const subscription = await getJson(`${root}/subscription`, headers, fetchImpl, timeoutMs);
-  if (!isRecord(subscription)) return undefined;
+  timeoutMs: number = QUOTA_PROBE_TIMEOUT_MS
+): Promise<BillingProbeData | undefined> {
+  const origin = getOrigin(baseURL);
+  if (!origin) return undefined;
 
-  const hardLimitUsd =
-    toNumber(subscription.hard_limit_usd) ?? toNumber(subscription.system_hard_limit_usd);
-  if (hardLimitUsd === undefined) return undefined;
-
-  const start = new Date();
-  start.setUTCDate(start.getUTCDate() - 99);
-  const end = new Date();
-  end.setUTCDate(end.getUTCDate() + 1);
-  const usage = await getJson(
-    `${root}/usage?start_date=${isoDay(start)}&end_date=${isoDay(end)}`,
+  // 1a. OpenAI / Standard Billing: /v1/dashboard/billing/subscription + /v1/dashboard/billing/usage
+  const billingV1Root = `${origin}/v1/dashboard/billing`;
+  const subscription = await getJson(
+    `${billingV1Root}/subscription`,
     headers,
     fetchImpl,
     timeoutMs
   );
+  if (isRecord(subscription)) {
+    const hardLimitUsd =
+      toNumber(subscription.hard_limit_usd) ?? toNumber(subscription.system_hard_limit_usd);
+    if (hardLimitUsd !== undefined) {
+      const start = new Date();
+      start.setUTCDate(start.getUTCDate() - 99);
+      const end = new Date();
+      end.setUTCDate(end.getUTCDate() + 1);
+      const usage = await getJson(
+        `${billingV1Root}/usage?start_date=${isoDay(start)}&end_date=${isoDay(end)}`,
+        headers,
+        fetchImpl,
+        timeoutMs
+      );
 
-  // total_usage dilaporkan dalam sen USD.
-  const totalCents = isRecord(usage) ? toNumber(usage.total_usage) : undefined;
-  if (totalCents === undefined) return { hardLimitUsd };
+      // total_usage dilaporkan dalam sen USD.
+      const totalCents = isRecord(usage) ? toNumber(usage.total_usage) : undefined;
+      if (totalCents === undefined) {
+        return {
+          hardLimitUsd,
+          totalCredits: hardLimitUsd,
+          remainingCredits: hardLimitUsd,
+          creditUnit: 'USD'
+        };
+      }
 
-  const usedUsd = Math.round(totalCents) / 100;
-  return { hardLimitUsd, usedUsd, remainingUsd: Math.max(0, Math.round((hardLimitUsd - usedUsd) * 100) / 100) };
+      const usedUsd = roundUsd(totalCents / 100);
+      const remainingUsd = Math.max(0, roundUsd(hardLimitUsd - usedUsd));
+      return {
+        hardLimitUsd,
+        usedUsd,
+        remainingUsd,
+        totalCredits: hardLimitUsd,
+        usedCredits: usedUsd,
+        remainingCredits: remainingUsd,
+        creditUnit: 'USD'
+      };
+    }
+  }
+
+  // 1b. OpenAI / Standard Billing: /dashboard/billing/credit_grants
+  const creditGrants = await getJson(
+    `${origin}/dashboard/billing/credit_grants`,
+    headers,
+    fetchImpl,
+    timeoutMs
+  );
+  if (isRecord(creditGrants)) {
+    const totalAvailable = toNumber(creditGrants.total_available);
+    const totalGranted = toNumber(creditGrants.total_granted);
+    const totalUsed = toNumber(creditGrants.total_used);
+    if (totalAvailable !== undefined || totalGranted !== undefined) {
+      const remainingCredits =
+        totalAvailable !== undefined
+          ? roundUsd(totalAvailable)
+          : totalGranted !== undefined && totalUsed !== undefined
+            ? Math.max(0, roundUsd(totalGranted - totalUsed))
+            : undefined;
+      const totalCredits =
+        totalGranted !== undefined ? roundUsd(totalGranted) : remainingCredits;
+      const usedCredits =
+        totalUsed !== undefined
+          ? roundUsd(totalUsed)
+          : totalCredits !== undefined && remainingCredits !== undefined
+            ? Math.max(0, roundUsd(totalCredits - remainingCredits))
+            : undefined;
+
+      return {
+        ...(totalCredits !== undefined ? { hardLimitUsd: totalCredits } : {}),
+        ...(usedCredits !== undefined ? { usedUsd: usedCredits } : {}),
+        ...(remainingCredits !== undefined ? { remainingUsd: remainingCredits } : {}),
+        totalCredits,
+        usedCredits,
+        remainingCredits,
+        creditUnit: 'USD'
+      };
+    }
+  }
+
+  // 2. One-API / New-API Relay Billing: /api/user/self (data.quota / 500000)
+  const relaySelf = await getJson(`${origin}/api/user/self`, headers, fetchImpl, timeoutMs);
+  if (isRecord(relaySelf) && isRecord(relaySelf.data)) {
+    const rawQuota = toNumber(relaySelf.data.quota);
+    if (rawQuota !== undefined) {
+      const remainingCredits = roundUsd(rawQuota / ONE_API_QUOTA_DIVISOR);
+      const rawUsedQuota = toNumber(relaySelf.data.used_quota);
+      const usedCredits =
+        rawUsedQuota !== undefined ? roundUsd(rawUsedQuota / ONE_API_QUOTA_DIVISOR) : undefined;
+      const totalCredits =
+        usedCredits !== undefined ? roundUsd(remainingCredits + usedCredits) : remainingCredits;
+
+      return {
+        hardLimitUsd: totalCredits,
+        ...(usedCredits !== undefined ? { usedUsd: usedCredits } : {}),
+        remainingUsd: remainingCredits,
+        totalCredits,
+        usedCredits,
+        remainingCredits,
+        creditUnit: 'USD'
+      };
+    }
+  }
+
+  return undefined;
+}
+
+export async function resolveAutoQuota(
+  baseURL: string,
+  headers: Record<string, string>,
+  responseHeaders?: Headers,
+  fetchImpl: FetchLike = fetch,
+  timeoutMs: number = QUOTA_PROBE_TIMEOUT_MS,
+  checkBilling = true
+): Promise<AutoQuotaResult> {
+  const rateLimit = responseHeaders ? parseRateLimit(responseHeaders) : undefined;
+  const rateLimitRemaining = formatRateLimitRemaining(rateLimit);
+
+  const billing = checkBilling
+    ? await probeBilling(baseURL, headers, fetchImpl, timeoutMs)
+    : undefined;
+
+  if (billing) {
+    return {
+      quotaSource: 'billing-api',
+      remainingCredits: billing.remainingCredits,
+      totalCredits: billing.totalCredits,
+      usedCredits: billing.usedCredits,
+      creditUnit: billing.creditUnit,
+      ...(rateLimitRemaining ? { rateLimitRemaining } : {}),
+      quota: {
+        ...rateLimit,
+        ...(billing.hardLimitUsd !== undefined ? { hardLimitUsd: billing.hardLimitUsd } : {}),
+        ...(billing.usedUsd !== undefined ? { usedUsd: billing.usedUsd } : {}),
+        ...(billing.remainingUsd !== undefined ? { remainingUsd: billing.remainingUsd } : {})
+      }
+    };
+  }
+
+  if (rateLimit) {
+    return {
+      quotaSource: 'rate-limit-header',
+      ...(rateLimitRemaining ? { rateLimitRemaining } : {}),
+      quota: rateLimit
+    };
+  }
+
+  return { quotaSource: 'manual' };
 }
 
 // ---------- Probe ----------
@@ -222,10 +1094,26 @@ export async function probeProvider(
   const checkedAt = new Date().toISOString();
 
   if (!target.baseURL) {
-    return { status: 'unknown', online: false, message: 'baseURL tidak dikonfigurasi', checkedAt, quotaSource: 'manual' };
+    return {
+      providerId: target.id,
+      status: 'unknown',
+      online: false,
+      message: 'baseURL tidak dikonfigurasi',
+      checkedAt,
+      lastChecked: checkedAt,
+      quotaSource: 'manual'
+    };
   }
   if (!target.apiKey) {
-    return { status: 'unknown', online: false, message: 'API key tidak tersedia', checkedAt, quotaSource: 'manual' };
+    return {
+      providerId: target.id,
+      status: 'unknown',
+      online: false,
+      message: 'API key tidak tersedia',
+      checkedAt,
+      lastChecked: checkedAt,
+      quotaSource: 'manual'
+    };
   }
 
   const baseURL = target.baseURL.replace(/\/+$/, '');
@@ -242,12 +1130,14 @@ export async function probeProvider(
   } catch (error) {
     const isTimeout = error instanceof Error && error.name === 'TimeoutError';
     return {
+      providerId: target.id,
       status: 'error',
       online: false,
       message: isTimeout
         ? `Timeout setelah ${timeoutMs}ms`
         : `Gagal terhubung: ${error instanceof Error ? error.message : String(error)}`,
       checkedAt,
+      lastChecked: checkedAt,
       latencyMs: Date.now() - started,
       quotaSource: 'manual'
     };
@@ -258,17 +1148,23 @@ export async function probeProvider(
   await response.body?.cancel().catch(() => undefined);
 
   const base = {
+    providerId: target.id,
     ...statusFromHttp(response.status),
     online: true,
     checkedAt,
+    lastChecked: checkedAt,
     latencyMs,
     httpStatus: response.status
   };
-  const rateLimit = parseRateLimit(response.headers);
   // Billing hanya dicek jika key valid, agar provider mati/ditolak tidak memicu request tambahan.
-  const billing = response.ok ? await probeBilling(baseURL, headers, fetchImpl, timeoutMs) : undefined;
+  const autoQuota = await resolveAutoQuota(
+    baseURL,
+    headers,
+    response.headers,
+    fetchImpl,
+    Math.min(timeoutMs, QUOTA_PROBE_TIMEOUT_MS),
+    response.ok
+  );
 
-  if (billing) return { ...base, quotaSource: 'billing', quota: { ...rateLimit, ...billing } };
-  if (rateLimit) return { ...base, quotaSource: 'rate-limit', quota: rateLimit };
-  return { ...base, quotaSource: 'manual' };
+  return { ...base, ...autoQuota };
 }

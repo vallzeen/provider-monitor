@@ -1,4 +1,5 @@
 import type { ProviderStatusInfo } from '../../shared/types.js';
+import type { ProviderProbeResult } from '../providers/probeProvider.js';
 
 export const STATUS_TTL_MS = 5 * 60 * 1000;
 export const MAX_CONCURRENT_PROBES = 4;
@@ -42,6 +43,48 @@ export class StatusCache<T extends ProviderStatusInfo = ProviderStatusInfo> {
     const checkedAt = value.checkedAt ? Date.parse(value.checkedAt) : Number.NaN;
     return Number.isNaN(checkedAt) || this.now() - checkedAt >= this.ttlMs;
   }
+}
+
+export const sharedStatusCache = new StatusCache<ProviderProbeResult>();
+
+export function setCachedProviderStatus(
+  providerId: string,
+  status: ProviderStatusInfo
+): ProviderProbeResult {
+  const previous = sharedStatusCache.get(providerId);
+  const checkedAt = status.checkedAt ?? status.lastChecked ?? new Date().toISOString();
+  const hasIncomingAutoQuota =
+    status.quotaSource === 'billing-api' || status.quotaSource === 'rate-limit-header';
+  const quotaSource = status.quotaSource ?? previous?.quotaSource ?? 'manual';
+  const updatedStatus: ProviderProbeResult = {
+    ...previous,
+    ...status,
+    providerId,
+    checkedAt,
+    lastChecked: status.lastChecked ?? checkedAt,
+    online: status.online ?? status.status === 'active',
+    latencyMs: status.latencyMs ?? previous?.latencyMs,
+    quotaSource,
+    remainingCredits: hasIncomingAutoQuota
+      ? status.remainingCredits
+      : status.remainingCredits ?? previous?.remainingCredits,
+    totalCredits: hasIncomingAutoQuota
+      ? status.totalCredits
+      : status.totalCredits ?? previous?.totalCredits,
+    usedCredits: hasIncomingAutoQuota
+      ? status.usedCredits
+      : status.usedCredits ?? previous?.usedCredits,
+    creditUnit: hasIncomingAutoQuota
+      ? status.creditUnit
+      : status.creditUnit ?? previous?.creditUnit,
+    rateLimitRemaining: hasIncomingAutoQuota
+      ? status.rateLimitRemaining
+      : status.rateLimitRemaining ?? previous?.rateLimitRemaining,
+    quota: hasIncomingAutoQuota ? status.quota : status.quota ?? previous?.quota
+  };
+
+  sharedStatusCache.set(providerId, updatedStatus);
+  return updatedStatus;
 }
 
 // Membatasi jumlah tugas yang berjalan bersamaan secara global, termasuk antar-request HTTP.

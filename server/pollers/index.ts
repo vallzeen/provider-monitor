@@ -4,7 +4,12 @@ import {
   type ProbeTarget,
   type ProviderProbeResult
 } from '../providers/probeProvider.js';
-import { ConcurrencyLimiter, MAX_CONCURRENT_PROBES, StatusCache } from './statusCache.js';
+import {
+  ConcurrencyLimiter,
+  MAX_CONCURRENT_PROBES,
+  sharedStatusCache,
+  StatusCache
+} from './statusCache.js';
 
 export interface ProviderStatusEntry {
   id: string;
@@ -30,7 +35,11 @@ export class StatusPoller {
   constructor(options: StatusPollerOptions = {}) {
     this.loadTargets = options.loadTargets ?? (() => loadProbeTargets());
     this.probe = options.probe ?? ((target) => probeProvider(target));
-    this.cache = options.cache ?? new StatusCache<ProviderProbeResult>();
+    this.cache =
+      options.cache ??
+      (options.loadTargets || options.probe
+        ? new StatusCache<ProviderProbeResult>()
+        : sharedStatusCache);
     this.limiter = new ConcurrencyLimiter(options.concurrency ?? MAX_CONCURRENT_PROBES);
   }
 

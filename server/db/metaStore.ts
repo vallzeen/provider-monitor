@@ -7,8 +7,19 @@ const providerMetaSchema = z.object({
   id: z.string().min(1),
   name: z.string(),
   active: z.boolean(),
-  dashboardUrl: z.string()
-});
+  dashboardUrl: z.string(),
+  tags: z.array(z.string()).optional(),
+  manualCreditNote: z.string().optional(),
+  manualLimitTotal: z.number().optional(),
+  manualLimitUsed: z.number().optional(),
+  currency: z.string().optional(),
+  notes: z.string().optional(),
+  creditUsed: z.number().optional(),
+  creditLimit: z.number().optional(),
+  creditRemaining: z.number().optional(),
+  creditCurrency: z.string().optional(),
+  creditResetAt: z.string().optional()
+}).passthrough();
 
 const metadataPath = resolve(process.cwd(), 'data', 'provider-meta.json');
 const temporaryPath = `${metadataPath}.tmp`;

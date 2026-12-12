@@ -2,34 +2,602 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * Sistem token warna "Executive Amber":
+ * - Light: kanvas netral #F7F7F8, kartu putih, aksen amber.
+ * - Dark: kanvas #0D0E12, kartu #16181E, aksen amber.
+ * - Sidebar selalu gelap (#141518) di kedua tema.
+ */
+:root,
+[data-theme='light'] {
+  color-scheme: light;
+
+  /* Kanvas dan permukaan */
+  --bg-canvas: #f7f7f8;
+  --bg-canvas-rgb: 247 247 248;
+  --bg-surface: #ffffff;
+  --bg-surface-rgb: 255 255 255;
+  --bg-subtle: #f3f4f6;
+  --bg-subtle-rgb: 243 244 246;
+  --bg-footer: #fafafa;
+  --bg-footer-rgb: 250 250 250;
+
+  /* Garis */
+  --border-default: #e5e7eb;
+  --border-default-rgb: 229 231 235;
+  --border-hover: #d1d5db;
+  --border-hover-rgb: 209 213 219;
+
+  /* Tombol utama */
+  --btn-primary-bg: #141518;
+  --btn-primary-bg-rgb: 20 21 24;
+  --btn-primary-hover: #23252a;
+  --btn-primary-hover-rgb: 35 37 42;
+  --btn-primary-text: #ffffff;
+  --btn-primary-text-rgb: 255 255 255;
+
+  /* Tombol sekunder */
+  --btn-secondary-bg: #f3f4f6;
+  --btn-secondary-bg-rgb: 243 244 246;
+  --btn-secondary-hover: #e5e7eb;
+  --btn-secondary-hover-rgb: 229 231 235;
+  --btn-secondary-border: #e5e7eb;
+  --btn-secondary-border-rgb: 229 231 235;
+  --btn-secondary-text: #111827;
+  --btn-secondary-text-rgb: 17 24 39;
+
+  /* Tipografi */
+  --text-primary: #111827;
+  --text-primary-rgb: 17 24 39;
+  --text-secondary: #6b7280;
+  --text-secondary-rgb: 107 114 128;
+  --text-muted: #9ca3af;
+  --text-muted-rgb: 156 163 175;
+
+  /* Sidebar (selalu gelap) */
+  --sidebar-bg: #141518;
+  --sidebar-bg-rgb: 20 21 24;
+  --sidebar-active: #23252a;
+  --sidebar-active-rgb: 35 37 42;
+  --sidebar-widget: #1e2026;
+  --sidebar-widget-rgb: 30 32 38;
+  --sidebar-text: #9ca3af;
+  --sidebar-text-rgb: 156 163 175;
+  --sidebar-text-active: #ffffff;
+  --sidebar-text-active-rgb: 255 255 255;
+
+  /* Aksen amber */
+  --accent-amber: #f59e0b;
+  --accent-amber-rgb: 245 158 11;
+  --accent-amber-soft: #fffbeb;
+  --accent-amber-soft-rgb: 255 251 235;
+  --accent-amber-ink: #141518;
+  --accent-amber-ink-rgb: 20 21 24;
+
+  /* Status */
+  --status-online-text: #047857;
+  --status-online-bg: #ecfdf5;
+  --status-online-border: #a7f3d0;
+  --status-online-dot: #059669;
+
+  --status-offline-text: #b91c1c;
+  --status-offline-bg: #fef2f2;
+  --status-offline-border: #fecaca;
+  --status-offline-dot: #dc2626;
+
+  --status-warn-text: #b45309;
+  --status-warn-bg: #fffbeb;
+  --status-warn-border: #fde68a;
+  --status-warn-dot: #d97706;
+
+  --status-unknown-text: #6b7280;
+  --status-unknown-bg: #f3f4f6;
+  --status-unknown-border: #e5e7eb;
+  --status-unknown-dot: #9ca3af;
+
+  --env-badge-bg: #f3f4f6;
+  --env-badge-border: #e5e7eb;
+  --env-badge-text: #374151;
+
+  --backdrop-bg: rgba(17, 24, 39, 0.48);
+
+  /* Bayangan */
+  --shadow-rgb: 17 24 39;
+  --shadow-card: 0 1px 2px rgba(17, 24, 39, 0.04), 0 1px 3px rgba(17, 24, 39, 0.06);
+  --shadow-overlay: 0 24px 60px -20px rgba(17, 24, 39, 0.28);
+
+  /* Kompatibilitas skala slate/aksen untuk komponen lama */
+  --s50: 17 24 39;
+  --s100: 17 24 39;
+  --s200: 31 41 55;
+  --s300: 55 65 81;
+  --s400: 107 114 128;
+  --s500: 107 114 128;
+  --s600: 156 163 175;
+  --s700: 209 213 219;
+  --s800: 229 231 235;
+  --s900: 255 255 255;
+  --s950: 247 247 248;
+
+  --accent-100: 146 64 14;
+  --accent-200: 180 83 9;
+  --accent-300: 217 119 6;
+  --accent-400: 245 158 11;
+  --accent-500: 245 158 11;
+  --accent-950: 255 251 235;
+  --on-accent: 20 21 24;
+  --footer-bg: 250 250 250;
+
+  --ok-100: 4 120 87;
+  --ok-200: 5 150 105;
+  --ok-300: 5 150 105;
+  --ok-400: 5 150 105;
+  --ok-500: 5 150 105;
+
+  --bad-100: 185 28 28;
+  --bad-200: 220 38 38;
+  --bad-300: 220 38 38;
+  --bad-400: 239 68 68;
+  --bad-500: 239 68 68;
+
+  --warn-100: 180 83 9;
+  --warn-200: 217 119 6;
+  --warn-300: 217 119 6;
+  --warn-400: 245 158 11;
+  --warn-500: 245 158 11;
+}
+
+.dark,
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  --bg-canvas: #0d0e12;
+  --bg-canvas-rgb: 13 14 18;
+  --bg-surface: #16181e;
+  --bg-surface-rgb: 22 24 30;
+  --bg-subtle: #11131a;
+  --bg-subtle-rgb: 17 19 26;
+  --bg-footer: #12141a;
+  --bg-footer-rgb: 18 20 26;
+
+  --border-default: #262932;
+  --border-default-rgb: 38 41 50;
+  --border-hover: #383c48;
+  --border-hover-rgb: 56 60 72;
+
+  --btn-primary-bg: #f59e0b;
+  --btn-primary-bg-rgb: 245 158 11;
+  --btn-primary-hover: #fbbf24;
+  --btn-primary-hover-rgb: 251 191 36;
+  --btn-primary-text: #141518;
+  --btn-primary-text-rgb: 20 21 24;
+
+  --btn-secondary-bg: #1d2028;
+  --btn-secondary-bg-rgb: 29 32 40;
+  --btn-secondary-hover: #262932;
+  --btn-secondary-hover-rgb: 38 41 50;
+  --btn-secondary-border: #2e323d;
+  --btn-secondary-border-rgb: 46 50 61;
+  --btn-secondary-text: #e5e7eb;
+  --btn-secondary-text-rgb: 229 231 235;
+
+  --text-primary: #f9fafb;
+  --text-primary-rgb: 249 250 251;
+  --text-secondary: #9ca3af;
+  --text-secondary-rgb: 156 163 175;
+  --text-muted: #6b7280;
+  --text-muted-rgb: 107 114 128;
+
+  --sidebar-bg: #141518;
+  --sidebar-bg-rgb: 20 21 24;
+  --sidebar-active: #23252a;
+  --sidebar-active-rgb: 35 37 42;
+  --sidebar-widget: #1e2026;
+  --sidebar-widget-rgb: 30 32 38;
+  --sidebar-text: #9ca3af;
+  --sidebar-text-rgb: 156 163 175;
+  --sidebar-text-active: #ffffff;
+  --sidebar-text-active-rgb: 255 255 255;
+
+  --accent-amber: #f59e0b;
+  --accent-amber-rgb: 245 158 11;
+  --accent-amber-soft: #2a2113;
+  --accent-amber-soft-rgb: 42 33 19;
+  --accent-amber-ink: #141518;
+  --accent-amber-ink-rgb: 20 21 24;
+
+  --status-online-text: #34d399;
+  --status-online-bg: rgba(16, 185, 129, 0.12);
+  --status-online-border: rgba(16, 185, 129, 0.32);
+  --status-online-dot: #10b981;
+
+  --status-offline-text: #f87171;
+  --status-offline-bg: rgba(248, 113, 113, 0.12);
+  --status-offline-border: rgba(248, 113, 113, 0.32);
+  --status-offline-dot: #ef4444;
+
+  --status-warn-text: #fbbf24;
+  --status-warn-bg: rgba(245, 158, 11, 0.12);
+  --status-warn-border: rgba(245, 158, 11, 0.32);
+  --status-warn-dot: #f59e0b;
+
+  --status-unknown-text: #9ca3af;
+  --status-unknown-bg: rgba(55, 65, 81, 0.35);
+  --status-unknown-border: #262932;
+  --status-unknown-dot: #9ca3af;
+
+  --env-badge-bg: #1d2028;
+  --env-badge-border: #2e323d;
+  --env-badge-text: #d1d5db;
+
+  --backdrop-bg: rgba(4, 5, 8, 0.76);
+
+  --shadow-rgb: 0 0 0;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-overlay: 0 24px 60px -16px rgba(0, 0, 0, 0.72);
+
+  --s50: 249 250 251;
+  --s100: 249 250 251;
+  --s200: 243 244 246;
+  --s300: 209 213 219;
+  --s400: 156 163 175;
+  --s500: 107 114 128;
+  --s600: 75 85 99;
+  --s700: 55 65 81;
+  --s800: 38 41 50;
+  --s900: 22 24 30;
+  --s950: 13 14 18;
+
+  --accent-100: 253 230 138;
+  --accent-200: 252 211 77;
+  --accent-300: 251 191 36;
+  --accent-400: 245 158 11;
+  --accent-500: 245 158 11;
+  --accent-950: 42 33 19;
+  --on-accent: 20 21 24;
+  --footer-bg: 18 20 26;
+
+  --ok-100: 209 250 229;
+  --ok-200: 167 243 208;
+  --ok-300: 52 211 153;
+  --ok-400: 16 185 129;
+  --ok-500: 16 185 129;
+
+  --bad-100: 254 226 226;
+  --bad-200: 254 202 202;
+  --bad-300: 248 113 113;
+  --bad-400: 239 68 68;
+  --bad-500: 239 68 68;
+
+  --warn-100: 254 243 199;
+  --warn-200: 253 230 138;
+  --warn-300: 252 211 77;
+  --warn-400: 251 191 36;
+  --warn-500: 245 158 11;
+}
+
 @layer base {
   html {
-    color-scheme: dark;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
   }
 
   body {
-    @apply bg-slate-950 text-slate-100 min-h-screen;
-    background-image:
-      radial-gradient(ellipse 80% 50% at 50% -20%, rgba(14, 165, 233, 0.14), transparent),
-      radial-gradient(ellipse 60% 40% at 90% 10%, rgba(99, 102, 241, 0.08), transparent);
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    transition: background-color 150ms ease, color 150ms ease;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea,
+  label[for],
+  summary {
+    cursor: pointer;
+  }
+
+  input,
+  select,
+  textarea {
+    cursor: text;
+  }
+
+  select {
+    cursor: pointer;
+  }
+
+  :disabled {
+    cursor: not-allowed;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent-amber);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background-color: rgb(var(--accent-amber-rgb) / 0.28);
   }
 }
 
-/* Custom thin dark scrollbars */
+@layer components {
+  .theme-surface {
+    background-color: var(--bg-surface);
+    border: 1px solid var(--border-default);
+    box-shadow: var(--shadow-card);
+  }
+
+  .card {
+    background-color: var(--bg-surface);
+    border: 1px solid var(--border-default);
+    border-radius: 0.75rem;
+    box-shadow: var(--shadow-card);
+  }
+
+  .card-dark {
+    background-color: #141518;
+    border: 1px solid #262932;
+    border-radius: 0.75rem;
+    color: #f9fafb;
+  }
+
+  .btn-primary {
+    background-color: var(--btn-primary-bg);
+    color: var(--btn-primary-text);
+    border: 1px solid transparent;
+    transition: background-color 150ms ease, border-color 150ms ease, opacity 150ms ease;
+  }
+
+  .btn-primary:hover:not(:disabled) {
+    background-color: var(--btn-primary-hover);
+  }
+
+  .btn-secondary {
+    background-color: var(--btn-secondary-bg);
+    color: var(--btn-secondary-text);
+    border: 1px solid var(--btn-secondary-border);
+    transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, opacity 150ms ease;
+  }
+
+  .btn-secondary:hover:not(:disabled) {
+    background-color: var(--btn-secondary-hover);
+  }
+
+  .btn-amber {
+    background-color: var(--accent-amber);
+    color: var(--accent-amber-ink);
+    border: 1px solid transparent;
+    transition: background-color 150ms ease, opacity 150ms ease;
+  }
+
+  .btn-amber:hover:not(:disabled) {
+    background-color: #fbbf24;
+  }
+
+  .btn-ghost {
+    background-color: transparent;
+    color: var(--text-secondary);
+    border: 1px solid transparent;
+    transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+  }
+
+  .btn-ghost:hover:not(:disabled) {
+    background-color: var(--bg-subtle);
+    color: var(--text-primary);
+  }
+
+  .badge-online {
+    background-color: var(--status-online-bg);
+    color: var(--status-online-text);
+    border: 1px solid var(--status-online-border);
+  }
+
+  .badge-offline {
+    background-color: var(--status-offline-bg);
+    color: var(--status-offline-text);
+    border: 1px solid var(--status-offline-border);
+  }
+
+  .badge-warn {
+    background-color: var(--status-warn-bg);
+    color: var(--status-warn-text);
+    border: 1px solid var(--status-warn-border);
+  }
+
+  .badge-unknown {
+    background-color: var(--status-unknown-bg);
+    color: var(--status-unknown-text);
+    border: 1px solid var(--status-unknown-border);
+  }
+
+  .badge-env {
+    background-color: var(--env-badge-bg);
+    color: var(--env-badge-text);
+    border: 1px solid var(--env-badge-border);
+  }
+
+  .field {
+    width: 100%;
+    border-radius: 0.5rem;
+    border: 1px solid var(--border-default);
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    padding: 0.5rem 0.75rem;
+    font-size: 0.8125rem;
+    transition: border-color 150ms ease, background-color 150ms ease;
+  }
+
+  .field::placeholder {
+    color: var(--text-muted);
+  }
+
+  .field:focus {
+    border-color: var(--accent-amber);
+  }
+
+  .label-caps {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-secondary);
+  }
+
+  .icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 1.75rem;
+    width: 1.75rem;
+    border-radius: 0.375rem;
+    color: var(--text-secondary);
+    transition: background-color 150ms ease, color 150ms ease;
+  }
+
+  .icon-btn:hover {
+    background-color: var(--bg-subtle);
+    color: var(--text-primary);
+  }
+
+  .data-table th {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-secondary);
+    text-align: left;
+    padding: 0.625rem 0.875rem;
+    border-bottom: 1px solid var(--border-default);
+    white-space: nowrap;
+  }
+
+  .data-table td {
+    padding: 0.625rem 0.875rem;
+    border-bottom: 1px solid var(--border-default);
+    font-size: 0.75rem;
+    vertical-align: middle;
+  }
+
+  .data-table tbody tr:hover {
+    background-color: var(--bg-subtle);
+  }
+}
+
+@layer utilities {
+  .text-on-accent {
+    color: var(--btn-primary-text);
+  }
+
+  .btn-accent {
+    background-color: var(--accent-amber);
+    color: var(--accent-amber-ink);
+  }
+
+  .btn-accent:hover:not(:disabled) {
+    background-color: #fbbf24;
+    color: var(--accent-amber-ink);
+  }
+
+  .bg-card-footer {
+    background-color: var(--bg-footer);
+  }
+
+  .bg-modal-backdrop {
+    background-color: var(--backdrop-bg);
+  }
+
+  .scrollbar-thin {
+    scrollbar-width: thin;
+  }
+
+  .tab-content-enter {
+    animation: tab-fade 220ms ease-out both;
+  }
+
+  .dock-enter {
+    animation: dock-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .modal-enter {
+    animation: modal-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+@keyframes tab-fade {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes dock-in {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 
 ::-webkit-scrollbar-track {
-  background: rgba(15, 23, 42, 0.6);
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(71, 85, 105, 0.6);
+  background: var(--border-hover);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(100, 116, 139, 0.85);
+  background: var(--text-muted);
+}
+
+/* Di layar sentuh, semua kontrol naik ke target ketuk 44px tanpa mengubah
+   kerapatan desktop. Padding vertikal kecil tetap dipertahankan agar teks
+   tidak menempel ke tepi tombol. */
+@media (max-width: 767px) {
+  button,
+  a[href],
+  [role='button'] {
+    min-height: 2.75rem;
+  }
+
+  .icon-btn {
+    height: 2.75rem;
+    width: 2.75rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

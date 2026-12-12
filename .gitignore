@@ -2,3 +2,7 @@ node_modules/
 dist/
 .env
 .DS_Store
+
+# Data runtime: riwayat health check dan token akun Gemini tidak untuk repo
+data/gemini-accounts.json
+data/health-history.json

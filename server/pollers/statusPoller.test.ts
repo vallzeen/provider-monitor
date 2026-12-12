@@ -1,10 +1,29 @@
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, describe, it } from 'node:test';
 import fastify from 'fastify';
 import type { ProbeTarget, ProviderProbeResult } from '../providers/probeProvider.js';
 import { StatusPoller } from './index.js';
 import { registerStatusRoutes } from './routes.js';
-import { ConcurrencyLimiter, StatusCache } from './statusCache.js';
+import {
+  ConcurrencyLimiter,
+  setCachedProviderStatus,
+  sharedStatusCache,
+  StatusCache
+} from './statusCache.js';
+
+// Riwayat health check ditulis oleh route status. Arahkan ke file sementara
+// agar pengujian tidak menyentuh data/health-history.json milik aplikasi.
+const testHistoryPath = join(tmpdir(), `ocm-status-poller-${process.pid}-${Date.now()}.json`);
+process.env.HEALTH_HISTORY_PATH = testHistoryPath;
+
+after(() => {
+  delete process.env.HEALTH_HISTORY_PATH;
+  rmSync(testHistoryPath, { force: true });
+  rmSync(`${testHistoryPath}.tmp`, { force: true });
+});
 
 const okResult = (checkedAt = new Date().toISOString()): ProviderProbeResult => ({
   status: 'active',
@@ -42,6 +61,35 @@ describe('StatusCache', () => {
     cache.retain(['a']);
     assert.equal(cache.size, 1);
     assert.ok(cache.get('a'));
+  });
+
+  it('menyimpan hasil uji koneksi dan mempertahankan data kuota sebelumnya', () => {
+    const id = `connection-test-${Date.now()}`;
+    const checkedAt = new Date().toISOString();
+    sharedStatusCache.set(id, {
+      ...okResult(checkedAt),
+      quotaSource: 'billing-api',
+      remainingCredits: 7.5,
+      totalCredits: 20,
+      creditUnit: 'USD',
+      quota: { remainingRequests: 12, remainingTokens: 300 }
+    });
+
+    const updated = setCachedProviderStatus(id, {
+      status: 'inactive',
+      online: false,
+      latencyMs: 125,
+      lastChecked: checkedAt,
+      errorMessage: 'Unauthorized'
+    });
+
+    assert.equal(updated.online, false);
+    assert.equal(updated.latencyMs, 125);
+    assert.equal(updated.checkedAt, checkedAt);
+    assert.equal(updated.quotaSource, 'billing-api');
+    assert.equal(updated.remainingCredits, 7.5);
+    assert.equal(updated.totalCredits, 20);
+    assert.deepEqual(updated.quota, { remainingRequests: 12, remainingTokens: 300 });
   });
 });
 
@@ -146,7 +194,12 @@ describe('routes', () => {
     const { app, probeCount } = await buildApp();
     const first = await app.inject({ method: 'GET', url: '/api/status' });
     assert.equal(first.statusCode, 200);
-    assert.equal(first.json().providers.length, 2);
+    const body = first.json();
+    assert.equal(body.providers.length, 2);
+    assert.equal(body.statuses.a.providerId, 'a');
+    assert.equal(body.statuses.a.online, true);
+    assert.equal(body.statuses.a.lastChecked, body.statuses.a.checkedAt);
+    assert.equal(body.statuses.b.providerId, 'b');
 
     await app.inject({ method: 'GET', url: '/api/status' });
     assert.equal(probeCount(), 2);
