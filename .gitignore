@@ -3,6 +3,10 @@ dist/
 .env
 .DS_Store
 
-# Data runtime: riwayat health check dan token akun Gemini tidak untuk repo
+# Data runtime lokal & backup konfigurasi tidak untuk repo
 data/gemini-accounts.json
 data/health-history.json
+data/provider-meta.json
+data/free-chinese-providers.json
+data/routing.json
+data/config-backups/

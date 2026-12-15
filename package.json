@@ -9,6 +9,8 @@
     "build:client": "vite build client --outDir ../dist/client",
     "build:server": "tsc -p tsconfig.server.json",
     "build": "npm run build:client && npm run build:server",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.server.json",
+    "test": "tsx --test server/gemini/gemini.test.ts server/pollers/statusPoller.test.ts server/providers/probeProvider.test.ts server/services/modelAutoConfig.test.ts server/services/quotaAutoFetcher.test.ts server/sync/opencodeSync.test.ts",
     "start": "node dist/server/server/index.js"
   },
   "dependencies": {
