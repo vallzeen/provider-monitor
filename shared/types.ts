@@ -105,6 +105,11 @@ export interface ProviderStatusInfo {
   creditUnit?: string;
   rateLimitRemaining?: string;
   quota?: ProviderQuota;
+  /**
+   * `false` berarti tidak ada data saldo/kuota dari metode apa pun sehingga
+   * baris kuota harus disembunyikan sepenuhnya di UI.
+   */
+  hasQuota?: boolean;
 }
 
 export interface StatusApiResponse {
@@ -161,6 +166,13 @@ export interface TestConnectionResult {
   creditUnit?: string;
   rateLimitRemaining?: string;
   quota?: ProviderQuota;
+  /** `false` berarti tidak ada data saldo/kuota dari metode apa pun. */
+  hasQuota?: boolean;
+}
+
+export interface FreeChineseProviderList {
+  providerIds: string[];
+  updatedAt?: string;
 }
 
 export interface TestModelMessagePayload {

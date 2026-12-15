@@ -1,5 +1,6 @@
 import type {
   ExchangeGeminiOAuthPayload,
+  FreeChineseProviderList,
   GeminiAccountConfig,
   GeminiAccountStatus,
   GeminiAccountViewModel,
@@ -30,6 +31,7 @@ import { EXCLUDED_PROVIDERS } from '../../shared/types';
 
 export type {
   ExchangeGeminiOAuthPayload,
+  FreeChineseProviderList,
   GeminiAccountConfig,
   GeminiAccountStatus,
   GeminiAccountViewModel,
@@ -169,6 +171,7 @@ export type {
 export type PageId =
   | 'overview'
   | 'providers'
+  | 'free-chinese'
   | 'gemini'
   | 'playground'
   | 'routing'

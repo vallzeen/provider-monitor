@@ -120,7 +120,7 @@ export const LogsPage: React.FC<LogsPageProps> = ({ initialStatus = 'all', onUna
         <div>
           <p className="label-caps">Riwayat Pemeriksaan</p>
           <h1 className="mt-1 text-xl font-semibold tracking-tight text-ink">Health Logs</h1>
-          <p className="mt-1 text-xs text-ink-secondary">
+          <p className="mt-1 text-sm leading-relaxed text-ink-secondary">
             {response ? `${response.total} log tersimpan` : 'Memuat riwayat...'} · setiap health check dan uji model tercatat otomatis.
           </p>
         </div>
@@ -187,7 +187,7 @@ export const LogsPage: React.FC<LogsPageProps> = ({ initialStatus = 'all', onUna
                   }`}
                 >
                   {item.label}
-                  <span className="font-mono text-[10px] text-ink-muted">{count}</span>
+                  <span className="font-mono text-[11px] text-ink-muted">{count}</span>
                 </button>
               );
             })}
@@ -240,7 +240,7 @@ export const LogsPage: React.FC<LogsPageProps> = ({ initialStatus = 'all', onUna
             <h2 className="mt-3 text-sm font-semibold text-ink">
               {logs.length === 0 ? 'Belum ada log tercatat' : 'Tidak ada log yang cocok'}
             </h2>
-            <p className="mt-1 max-w-md text-xs text-ink-secondary">
+            <p className="mt-1 max-w-md text-sm leading-relaxed text-ink-secondary">
               {logs.length === 0
                 ? 'Jalankan Refresh Semua di Overview atau uji model di Playground untuk mulai mengisi riwayat.'
                 : 'Ubah filter status, provider, atau kata kunci pencarian.'}
@@ -264,15 +264,15 @@ export const LogsPage: React.FC<LogsPageProps> = ({ initialStatus = 'all', onUna
               <tbody>
                 {filtered.map((log) => (
                   <tr key={log.id}>
-                    <td className="whitespace-nowrap font-mono text-[11px] text-ink-secondary">
+                    <td className="whitespace-nowrap font-mono text-meta">
                       {formatDateTime(log.timestamp)}
                     </td>
                     <td className="min-w-[140px]">
                       <p className="truncate font-medium text-ink">{log.providerName}</p>
-                      <p className="truncate font-mono text-[10px] text-ink-muted">{log.providerId}</p>
+                      <p className="truncate font-mono text-xs text-ink-muted">{log.providerId}</p>
                     </td>
                     <td>
-                      <span className="rounded bg-subtle px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-ink-secondary">
+                      <span className="rounded bg-subtle px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-ink-secondary">
                         {log.source === 'gemini' ? 'Gemini' : 'OpenCode'}
                       </span>
                     </td>

@@ -7,6 +7,7 @@ import {
   testGeminiAccountModel,
   testProviderModelMessage
 } from '../lib/api';
+import { extractReplyText, summarizeRawJsonResponse } from '../../../shared/extractReplyText';
 import { formatLatency } from '../lib/format';
 
 interface TestDockProps {
@@ -143,17 +144,19 @@ export const TestDock: React.FC<TestDockProps> = ({
               </span>
             </div>
             {result.statusCode !== undefined && (
-              <p className="mt-1 font-mono text-[10px] opacity-80">HTTP {result.statusCode}</p>
+              <p className="mt-1 font-mono text-[11px] opacity-80">HTTP {result.statusCode}</p>
             )}
             <p className="mt-2 whitespace-pre-wrap break-words text-[11px] leading-relaxed">
               {result.success
-                ? result.replyText?.trim() || 'Model tidak mengembalikan teks.'
+                ? result.replyText?.trim() ||
+                  extractReplyText(result) ||
+                  summarizeRawJsonResponse(result)
                 : result.errorMessage || 'Terjadi kesalahan tanpa pesan.'}
             </p>
           </div>
         )}
 
-        <p className="text-[10px] leading-relaxed text-ink-muted">
+        <p className="text-xs leading-relaxed text-ink-muted">
           Setiap pengujian tercatat otomatis di Health Logs (provider, model, latensi, status HTTP).
         </p>
       </div>

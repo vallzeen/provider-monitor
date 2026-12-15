@@ -24,6 +24,7 @@ export default {
         ink: 'rgb(var(--text-primary-rgb) / <alpha-value>)',
         'ink-secondary': 'rgb(var(--text-secondary-rgb) / <alpha-value>)',
         'ink-muted': 'rgb(var(--text-muted-rgb) / <alpha-value>)',
+        meta: 'rgb(var(--text-meta-rgb) / <alpha-value>)',
         sidebar: {
           DEFAULT: 'rgb(var(--sidebar-bg-rgb) / <alpha-value>)',
           active: 'rgb(var(--sidebar-active-rgb) / <alpha-value>)',
@@ -93,11 +94,14 @@ export default {
         amber: {
           DEFAULT: 'rgb(var(--accent-amber-rgb) / <alpha-value>)',
           ink: 'rgb(var(--accent-amber-ink-rgb) / <alpha-value>)',
+          soft: 'rgb(var(--accent-amber-soft-rgb) / <alpha-value>)',
           100: 'rgb(var(--warn-100) / <alpha-value>)',
           200: 'rgb(var(--warn-200) / <alpha-value>)',
           300: 'rgb(var(--warn-300) / <alpha-value>)',
-          400: 'rgb(var(--warn-400) / <alpha-value>)',
-          500: 'rgb(var(--warn-500) / <alpha-value>)'
+          // 400/600 memakai aksen teks agar terbaca di tema terang (AA) maupun gelap.
+          400: 'rgb(var(--accent-300) / <alpha-value>)',
+          500: 'rgb(var(--warn-500) / <alpha-value>)',
+          600: 'rgb(var(--accent-100) / <alpha-value>)'
         },
         amberSoft: 'rgb(var(--accent-amber-soft-rgb) / <alpha-value>)'
       },

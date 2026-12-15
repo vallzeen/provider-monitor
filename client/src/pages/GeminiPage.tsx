@@ -88,7 +88,7 @@ export const GeminiPage: React.FC<GeminiPageProps> = ({
         <div>
           <p className="label-caps">Akun Google</p>
           <h1 className="mt-1 text-xl font-semibold tracking-tight text-ink">Google Gemini</h1>
-          <p className="mt-1 text-xs text-ink-secondary">
+          <p className="mt-1 text-sm leading-relaxed text-ink-secondary">
             {accounts.length} akun terhubung · {accounts.reduce((total, account) => total + account.models.length, 0)} model
             tersedia
           </p>
@@ -141,7 +141,7 @@ export const GeminiPage: React.FC<GeminiPageProps> = ({
           <h2 className="mt-3 text-sm font-semibold text-ink">
             {accounts.length === 0 ? 'Belum ada akun Gemini' : 'Tidak ada akun yang cocok'}
           </h2>
-          <p className="mt-1 max-w-md text-xs text-ink-secondary">
+          <p className="mt-1 max-w-md text-sm leading-relaxed text-ink-secondary">
             {accounts.length === 0
               ? 'Hubungkan akun Google lewat OAuth atau tambahkan access token manual untuk memantau kuota model Gemini.'
               : 'Ubah kata kunci pencarian untuk menemukan akun lain.'}

@@ -80,7 +80,10 @@ export function setCachedProviderStatus(
     rateLimitRemaining: hasIncomingAutoQuota
       ? status.rateLimitRemaining
       : status.rateLimitRemaining ?? previous?.rateLimitRemaining,
-    quota: hasIncomingAutoQuota ? status.quota : status.quota ?? previous?.quota
+    quota: hasIncomingAutoQuota ? status.quota : status.quota ?? previous?.quota,
+    hasQuota: hasIncomingAutoQuota
+      ? status.hasQuota ?? true
+      : status.hasQuota ?? previous?.hasQuota
   };
 
   sharedStatusCache.set(providerId, updatedStatus);

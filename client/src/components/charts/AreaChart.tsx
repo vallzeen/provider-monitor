@@ -147,7 +147,7 @@ export const AreaChart: React.FC<AreaChartProps> = ({ data, mode, height = 240 }
         )}
       </svg>
 
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-between px-1 text-[10px] font-medium text-ink-muted">
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-between px-1 text-[11px] font-medium text-ink-muted">
         {labels.map((point, index) => (
           <span key={`${point.label}-${index}`}>{point.label}</span>
         ))}
@@ -161,7 +161,7 @@ export const AreaChart: React.FC<AreaChartProps> = ({ data, mode, height = 240 }
             top: 8
           }}
         >
-          <div className="text-[10px] font-medium uppercase tracking-wider text-[#9ca3af]">
+          <div className="text-[11px] font-medium uppercase tracking-wider text-[#cbd5e1]">
             {activePoint.label}
           </div>
           <div className="mt-0.5 flex items-center gap-1.5 text-xs font-semibold text-white">
@@ -171,7 +171,7 @@ export const AreaChart: React.FC<AreaChartProps> = ({ data, mode, height = 240 }
               : `${formatNumber(activePoint.requests)} request`}
           </div>
           {mode === 'latency' && (
-            <div className="mt-0.5 text-[10px] text-[#9ca3af]">
+            <div className="mt-0.5 text-[11px] text-[#cbd5e1]">
               {formatNumber(activePoint.requests)} request pada jam ini
             </div>
           )}

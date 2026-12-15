@@ -11,6 +11,12 @@ import type {
 } from '../../shared/types.js';
 import { deleteMeta, upsertMeta } from '../db/metaStore.js';
 import { getOpenCodeConfigDir, readEnvFile, setEnvVar } from '../os/platformAdapter.js';
+import {
+  applyAutoConfigToModels,
+  applyModelAutoConfig,
+  discoverProviderModels,
+  type DiscoveredModelMetadata,
+} from '../services/modelAutoConfig.js';
 
 const OPENCODE_CONFIG_FILE = 'opencode.json';
 const PROVIDER_META_FILE = join('data', 'provider-meta.json');
@@ -52,11 +58,11 @@ export function normalizeModelsToV2(
       (typeof modelObj.name === 'string' && modelObj.name.trim()) || key;
 
     delete modelObj.id;
-    normalized[key] = {
+    normalized[key] = applyModelAutoConfig(key, {
       ...modelObj,
       name: resolvedName,
       modelID: resolvedModelID,
-    };
+    });
   }
 
   return normalized;
@@ -286,6 +292,41 @@ export async function upsertProvider(payload: UpsertProviderPayload): Promise<Op
   // Standarisasi OpenCode V2: gunakan "modelID" (bukan "id" legacy) pada setiap model
   if (mergedConfig.models && typeof mergedConfig.models === 'object') {
     mergedConfig.models = normalizeModelsToV2(mergedConfig.models);
+  }
+
+  // Auto-konfigurasi model: ambil metadata dari endpoint provider bila
+  // tersedia, lalu lengkapi field yang masih kosong dengan preset lokal.
+  // Kegagalan discovery tidak menggagalkan penyimpanan (preset tetap dipakai).
+  if (mergedConfig.models && typeof mergedConfig.models === 'object') {
+    const discoveryBaseURL =
+      mergedConfig.settings?.baseURL ??
+      mergedConfig.options?.baseURL ??
+      mergedConfig.baseURL ??
+      '';
+    const discoveryApiKey =
+      rawSecretToStore ||
+      (explicitEnvVar ? readEnvFile()[explicitEnvVar] ?? process.env[explicitEnvVar] : undefined) ||
+      mergedKeys.map((key) => resolveApiKey(key, readEnvFile())).find(Boolean);
+    const discoveryHeaders: Record<string, string> = { ...(mergedConfig.headers ?? {}) };
+    if (discoveryApiKey && !discoveryHeaders.Authorization && !discoveryHeaders['x-goog-api-key']) {
+      discoveryHeaders.Authorization = `Bearer ${discoveryApiKey}`;
+    }
+    let discoveredById: Map<string, DiscoveredModelMetadata> | undefined;
+    if (discoveryBaseURL.trim()) {
+      try {
+        const discovered = await discoverProviderModels({
+          baseURL: discoveryBaseURL,
+          apiKey: discoveryApiKey,
+          headers: discoveryHeaders
+        });
+        if (discovered.models.length > 0) {
+          discoveredById = new Map(discovered.models.map((model) => [model.id, model]));
+        }
+      } catch {
+        discoveredById = undefined;
+      }
+    }
+    mergedConfig.models = applyAutoConfigToModels(mergedConfig.models, discoveredById);
   }
 
   providers[payload.id] = mergedConfig;

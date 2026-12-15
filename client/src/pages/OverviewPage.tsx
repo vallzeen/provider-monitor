@@ -62,7 +62,7 @@ function KpiValue({ value, suffix }: { value: number | null; suffix: string }) {
   return (
     <span className="font-mono text-2xl font-semibold tracking-tight">
       {formatNumber(value)}
-      <span className="ml-1.5 text-[11px] font-medium tracking-normal opacity-60">{suffix}</span>
+      <span className="ml-1.5 text-[11px] font-semibold tracking-normal text-ink-secondary">{suffix}</span>
     </span>
   );
 }
@@ -85,7 +85,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           <h1 className="mt-1 text-xl font-semibold tracking-tight text-ink">
             Kesehatan provider dan model
           </h1>
-          <p className="mt-1 text-xs text-ink-secondary">
+          <p className="mt-1 text-sm leading-relaxed text-ink-secondary">
             {data ? `Diperbarui ${formatRelative(data.generatedAt)} · ${data.rangeLabel}` : 'Memuat ringkasan...'}
           </p>
         </div>
@@ -125,35 +125,27 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               }
             >
               <div className="flex items-start justify-between gap-2">
-                <p
-                  className={`text-[10px] font-semibold uppercase tracking-wider ${
-                    dark ? 'text-[#9ca3af]' : 'text-ink-secondary'
-                  }`}
-                >
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-secondary">
                   {meta.label}
                 </p>
-                <span
-                  className={`flex h-7 w-7 items-center justify-center rounded-lg ${
-                    dark ? 'bg-white/10 text-amber' : 'bg-amber-soft text-amber-500'
-                  }`}
-                >
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-soft text-amber-500">
                   <Icon className="h-4 w-4" aria-hidden="true" />
                 </span>
               </div>
-              <div className={`mt-2 ${dark ? 'text-white' : 'text-ink'}`}>
+              <div className="mt-2 text-ink">
                 {loading && !data ? (
                   <span className="inline-block h-7 w-20 animate-pulse rounded bg-line" />
                 ) : (
                   <KpiValue value={kpi?.value ?? null} suffix={meta.suffix} />
                 )}
               </div>
-              <p className={`mt-0.5 text-[11px] ${dark ? 'text-[#9ca3af]' : 'text-ink-secondary'}`}>
+              <p className="mt-0.5 text-[11px] text-ink-secondary">
                 {kpi?.secondary ?? 'Belum ada data'}
               </p>
               <div className="mt-2">
                 <Sparkline
                   data={kpi?.trend ?? [0, 0]}
-                  stroke={dark ? 'var(--accent-amber)' : 'var(--accent-amber)'}
+                  stroke="var(--accent-amber)"
                   className="h-8 w-full"
                 />
               </div>
@@ -239,12 +231,12 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                 key={provider.providerId}
                 className="flex items-center gap-3 rounded-lg border border-line px-2.5 py-2"
               >
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-amber-soft font-mono text-[10px] font-semibold text-amber-600">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-amber-soft font-mono text-[11px] font-semibold text-amber-600">
                   {index + 1}
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-xs font-medium text-ink">{provider.name}</p>
-                  <p className="text-[10px] text-ink-secondary">
+                  <p className="text-[11px] text-ink-secondary">
                     {provider.modelCount} model · uptime {Math.round(provider.uptimePercent)}%
                   </p>
                 </div>
@@ -281,12 +273,12 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               >
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-xs font-medium text-ink">{check.providerName}</p>
-                  <p className="truncate font-mono text-[10px] text-ink-secondary">
+                  <p className="truncate font-mono text-xs text-ink-secondary">
                     {check.modelId ?? check.timestamp}
                   </p>
                 </div>
                 <StatusBadge label={statusLabel(check.status)} tone={statusTone(check.status)} dot={false} />
-                <span className="shrink-0 font-mono text-[10px] text-ink-muted">
+                <span className="shrink-0 font-mono text-[11px] text-meta">
                   {formatTime(check.timestamp)}
                 </span>
               </li>
@@ -317,7 +309,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                 }`}
               >
                 <p className="text-[11px] font-semibold">{alert.title}</p>
-                <p className="mt-0.5 text-[10px] leading-relaxed opacity-90">{alert.description}</p>
+                <p className="mt-0.5 text-xs leading-relaxed opacity-90">{alert.description}</p>
               </li>
             ))}
           </ul>

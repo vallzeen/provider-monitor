@@ -65,6 +65,7 @@ function attachCachedStatus(
       ...(result.success || hasAutoQuota
         ? {
             quotaSource: result.quotaSource,
+            hasQuota: result.hasQuota ?? hasAutoQuota,
             remainingCredits: result.remainingCredits,
             totalCredits: result.totalCredits,
             usedCredits: result.usedCredits,

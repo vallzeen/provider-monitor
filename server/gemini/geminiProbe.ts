@@ -2,6 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
+import {
+  extractReplyText as extractMultiFormatReplyText,
+  summarizeRawJsonResponse
+} from '../../shared/extractReplyText.js';
 import type {
   GeminiAccountConfig,
   GeminiAccountStatus,
@@ -1284,12 +1288,20 @@ export async function testGeminiModel(
     }
 
     const rawText = await response.text();
-    const replyText = parseSseReplyText(rawText);
+    let replyText = parseSseReplyText(rawText);
+    if (!replyText) {
+      try {
+        const parsed: unknown = JSON.parse(rawText);
+        replyText = extractMultiFormatReplyText(parsed) ?? summarizeRawJsonResponse(parsed);
+      } catch {
+        replyText = summarizeRawJsonResponse(rawText);
+      }
+    }
     return {
       success: true,
       latencyMs,
       statusCode: response.status,
-      ...(replyText !== undefined ? { replyText } : {})
+      replyText
     };
   } catch (error) {
     const latencyMs = Math.round(performance.now() - started);

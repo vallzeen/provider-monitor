@@ -20,7 +20,6 @@ import type {
   PlaygroundComparePayload,
   PlaygroundCompareResponse,
   PlaygroundCompareResult,
-  QuickMetaPatch,
   RoutingConfig,
   RoutingNode,
   RoutingSavePayload,
@@ -295,6 +294,7 @@ export function normalizeStatus(
   const creditUnit =
     asString(source.creditUnit) ??
     (remainingCredits !== undefined || totalCredits !== undefined ? 'USD' : undefined);
+  const hasQuota = typeof source.hasQuota === 'boolean' ? source.hasQuota : undefined;
 
   let rateLimitRemaining = asString(source.rateLimitRemaining);
   if (!rateLimitRemaining && rawQuota) {
@@ -339,6 +339,7 @@ export function normalizeStatus(
     remainingCredits !== undefined ||
     totalCredits !== undefined ||
     rateLimitRemaining !== undefined ||
+    hasQuota !== undefined ||
     credits !== undefined;
 
   if (!hasStatusData) {
@@ -361,6 +362,7 @@ export function normalizeStatus(
     creditUnit,
     rateLimitRemaining,
     quota,
+    hasQuota,
     credits
   };
 }
@@ -453,7 +455,11 @@ export function normalizeProvider(raw: unknown): NormalizedProvider | null {
           : true;
 
   const dashboardUrl =
-    asString(raw.dashboardUrl) ?? asString(rawMeta.dashboardUrl) ?? asString(raw.dashboard);
+    asString(raw.websiteUrl) ??
+    asString(rawMeta.websiteUrl) ??
+    asString(raw.dashboardUrl) ??
+    asString(rawMeta.dashboardUrl) ??
+    asString(raw.dashboard);
 
   const optionsObj = isRecord(raw.options)
     ? raw.options
@@ -729,81 +735,25 @@ export async function testProviderModelMessage(
   });
 }
 
-export async function updateProviderQuickMeta(
-  provider: NormalizedProvider,
-  patch: QuickMetaPatch
-): Promise<void> {
-  const updatedMeta: ExtendedProviderMeta = {
-    ...provider.meta,
-    id: provider.id,
-    name: provider.name,
-    active: provider.active,
-    dashboardUrl: provider.dashboardUrl ?? provider.meta.dashboardUrl ?? '',
-    creditUsed: patch.creditUsed,
-    manualLimitUsed: patch.creditUsed,
-    creditLimit: patch.creditLimit,
-    manualLimitTotal: patch.creditLimit,
-    creditCurrency: patch.creditCurrency,
-    currency: patch.creditCurrency,
-    creditResetAt: patch.creditResetAt,
-    notes: patch.notes,
-    manualCreditNote: patch.notes
-  };
-
-  try {
-    await request<unknown>(`/api/providers/${encodeURIComponent(provider.id)}/meta`, {
-      method: 'PATCH',
-      body: JSON.stringify(updatedMeta)
-    });
-    return;
-  } catch (err) {
-    if (err instanceof UnauthorizedError) throw err;
-    if (!(err instanceof ApiError) || (err.status !== 404 && err.status !== 405)) {
-      throw err;
-    }
-  }
-
-  const modelsRecord: Record<string, OpenCodeModelConfig> = {};
-  for (const model of provider.models) {
-    modelsRecord[model.key] = {
-      ...(model.raw ?? {}),
-      name: model.name,
-      id: model.modelID,
-      ...(model.disabled ? { disabled: true } : { disabled: undefined })
-    };
-    if (!model.disabled) {
-      delete modelsRecord[model.key].disabled;
-    }
-  }
-
-  const config: OpenCodeProviderConfig = {
-    ...(provider.config ?? {}),
-    name: provider.name,
-    ...(provider.npm ? { npm: provider.npm } : {}),
-    ...(provider.envVarName ? { env: [provider.envVarName] } : {}),
-    ...(provider.baseURL
-      ? {
-          baseURL: provider.baseURL,
-          settings: {
-            ...(provider.config?.settings ?? {}),
-            baseURL: provider.baseURL
-          }
-        }
-      : {}),
-    models: modelsRecord
-  };
-
-  await upsertProvider({
-    id: provider.id,
-    config,
-    meta: updatedMeta
-  });
-}
-
 export async function deleteProvider(id: string): Promise<void> {
   await request<unknown>(`/api/providers/${encodeURIComponent(id)}`, {
     method: 'DELETE'
   });
+}
+
+export async function fetchFreeChineseProviders(): Promise<string[]> {
+  const data = await request<unknown>('/api/free-chinese-providers', { method: 'GET' });
+  if (isRecord(data)) return asStringArray(data.providerIds);
+  return asStringArray(data);
+}
+
+export async function saveFreeChineseProviders(providerIds: string[]): Promise<string[]> {
+  const data = await request<unknown>('/api/free-chinese-providers', {
+    method: 'PUT',
+    body: JSON.stringify({ providerIds })
+  });
+  if (isRecord(data)) return asStringArray(data.providerIds);
+  return providerIds;
 }
 
 export async function migrateProviderToV2(id: string): Promise<NormalizedProvider | null> {

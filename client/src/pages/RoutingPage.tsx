@@ -241,7 +241,7 @@ export const RoutingPage: React.FC<RoutingPageProps> = ({ onUnauthorized, onToas
         <div>
           <p className="label-caps">Prioritas dan Fallback</p>
           <h1 className="mt-1 text-xl font-semibold tracking-tight text-ink">Routing &amp; Fallbacks</h1>
-          <p className="mt-1 max-w-2xl text-xs text-ink-secondary">
+          <p className="mt-1 max-w-2xl text-sm leading-relaxed text-ink-secondary">
             Susun rantai model primary dan fallback. Jika status pemicu muncul, permintaan berpindah ke model berikutnya.
           </p>
         </div>
@@ -317,7 +317,7 @@ export const RoutingPage: React.FC<RoutingPageProps> = ({ onUnauthorized, onToas
         ) : chain.length === 0 ? (
           <div className="mt-4 rounded-xl border border-dashed border-line bg-canvas px-4 py-8 text-center">
             <p className="text-sm font-semibold text-ink">Belum ada rantai routing</p>
-            <p className="mt-1 text-xs text-ink-secondary">
+            <p className="mt-1 text-sm leading-relaxed text-ink-secondary">
               Tambahkan model primary untuk mulai mengatur fallback 429 dan 503.
             </p>
             <button
@@ -339,7 +339,7 @@ export const RoutingPage: React.FC<RoutingPageProps> = ({ onUnauthorized, onToas
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <span
-                          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${
+                          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider ${
                             index === 0
                               ? 'bg-amber text-amber-ink'
                               : 'bg-subtle text-ink-secondary'
@@ -349,7 +349,7 @@ export const RoutingPage: React.FC<RoutingPageProps> = ({ onUnauthorized, onToas
                           {SLOT_LABEL[index] ?? `Fallback ${index}`}
                         </span>
                         {index === 0 && (
-                          <span className="text-[10px] text-ink-secondary">Model utama</span>
+                          <span className="text-[11px] text-ink-secondary">Model utama</span>
                         )}
                       </div>
                       <button
@@ -365,7 +365,7 @@ export const RoutingPage: React.FC<RoutingPageProps> = ({ onUnauthorized, onToas
 
                     <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
                       <label className="block">
-                        <span className="text-[10px] font-medium uppercase tracking-wider text-ink-secondary">
+                        <span className="text-[11px] font-medium uppercase tracking-wider text-ink-secondary">
                           Provider / Akun
                         </span>
                         <select
@@ -382,7 +382,7 @@ export const RoutingPage: React.FC<RoutingPageProps> = ({ onUnauthorized, onToas
                         </select>
                       </label>
                       <label className="block">
-                        <span className="text-[10px] font-medium uppercase tracking-wider text-ink-secondary">
+                        <span className="text-[11px] font-medium uppercase tracking-wider text-ink-secondary">
                           Model
                         </span>
                         <select
@@ -445,7 +445,7 @@ export const RoutingPage: React.FC<RoutingPageProps> = ({ onUnauthorized, onToas
               );
             })}
           </div>
-          <p className="mt-3 text-[10px] leading-relaxed text-ink-muted">
+          <p className="mt-3 text-xs leading-relaxed text-ink-muted">
             Pengaturan ini disimpan di <code className="font-mono">data/routing.json</code> milik monitor.
           </p>
         </section>
@@ -456,7 +456,7 @@ export const RoutingPage: React.FC<RoutingPageProps> = ({ onUnauthorized, onToas
             Menulis model primary sebagai default OpenCode. File lama dicadangkan otomatis.
           </p>
           <div className="mt-3 rounded-lg border border-line bg-canvas px-3 py-2.5">
-            <p className="text-[10px] font-medium uppercase tracking-wider text-ink-secondary">
+            <p className="text-[11px] font-medium uppercase tracking-wider text-ink-secondary">
               Default saat ini
             </p>
             <p className="mt-0.5 truncate font-mono text-xs text-ink">
@@ -476,7 +476,7 @@ export const RoutingPage: React.FC<RoutingPageProps> = ({ onUnauthorized, onToas
             )}
             Jadikan Model Default
           </button>
-          <p className="mt-2 text-[10px] leading-relaxed text-ink-muted">
+          <p className="mt-2 text-xs leading-relaxed text-ink-muted">
             Hanya tombol ini yang mengubah <code className="font-mono">opencode.json</code> global. Simpan Routing tidak menulis ke file tersebut.
           </p>
         </section>
@@ -504,24 +504,24 @@ export const RoutingPage: React.FC<RoutingPageProps> = ({ onUnauthorized, onToas
                 key={`${result.providerId}-${result.modelKey}-${index}`}
                 className="flex flex-wrap items-center gap-2 rounded-lg border border-line px-3 py-2"
               >
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-subtle font-mono text-[10px] font-semibold text-ink-secondary">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-subtle font-mono text-[11px] font-semibold text-ink-secondary">
                   {index + 1}
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-xs font-medium text-ink">
                     {result.providerName}{' '}
-                    <span className="font-mono text-[10px] text-ink-secondary">{result.modelKey}</span>
+                    <span className="font-mono text-[11px] text-ink-secondary">{result.modelKey}</span>
                   </p>
-                  <p className="truncate text-[10px] text-ink-secondary">{result.message}</p>
+                  <p className="truncate text-[11px] text-ink-secondary">{result.message}</p>
                 </div>
                 {result.statusCode !== undefined && (
-                  <span className="font-mono text-[10px] text-ink-secondary">HTTP {result.statusCode}</span>
+                  <span className="font-mono text-[11px] text-ink-secondary">HTTP {result.statusCode}</span>
                 )}
                 <span className="font-mono text-[11px] text-ink-secondary">
                   {formatLatency(result.latencyMs)}
                 </span>
                 <span
-                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${
                     result.success ? 'badge-online' : 'badge-offline'
                   }`}
                 >

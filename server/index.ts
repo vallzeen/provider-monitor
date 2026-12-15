@@ -11,6 +11,7 @@ import { registerGeminiRoutes } from './gemini/routes.js';
 import { registerHistoryRoutes } from './history/routes.js';
 import { registerPlaygroundRoutes } from './playground/routes.js';
 import { registerPollerRoutes } from './pollers/routes.js';
+import { registerFreeChineseRoutes } from './providers/freeChineseRoutes.js';
 import { registerRoutingRoutes } from './routing/routes.js';
 import { registerSyncRoutes } from './sync/routes.js';
 
@@ -23,6 +24,7 @@ await app.register(cookie);
 await registerCoreRoutes(app);
 await registerSyncRoutes(app);
 await registerPollerRoutes(app);
+await registerFreeChineseRoutes(app);
 await registerGeminiRoutes(app);
 await registerHistoryRoutes(app);
 await registerAnalyticsRoutes(app);

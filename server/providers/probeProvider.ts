@@ -6,6 +6,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import {
+  extractReplyText,
+  extractReplyTextFromSse,
+  summarizeRawJsonResponse
+} from '../../shared/extractReplyText.js';
+import {
   EXCLUDED_PROVIDERS,
   type OpenCodeConfigFile,
   type OpenCodeProviderConfig,
@@ -17,6 +22,11 @@ import {
   type TestModelMessagePayload,
   type TestModelMessageResult
 } from '../../shared/types.js';
+import {
+  fetchQuotaFromApis,
+  inspectQuotaHeaders,
+  QUOTA_API_TIMEOUT_MS
+} from '../services/quotaAutoFetcher.js';
 
 export type { ProviderQuota };
 
@@ -47,6 +57,8 @@ export interface AutoQuotaResult {
   creditUnit?: string;
   rateLimitRemaining?: string;
   quota?: ProviderQuota;
+  /** `false` = tidak ada data saldo/kuota dari metode apa pun. */
+  hasQuota?: boolean;
 }
 
 export interface ProviderProbeResult extends ProviderStatusInfo {
@@ -63,18 +75,6 @@ export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
 type Env = Record<string, string | undefined>;
 
 const ENV_REF = /^\{env:([A-Za-z_][A-Za-z0-9_]*)\}$/;
-const REQUEST_HEADERS = [
-  'x-ratelimit-remaining-requests',
-  'x-ratelimit-remaining',
-  'ratelimit-remaining'
-] as const;
-const LIMIT_REQUEST_HEADERS = [
-  'x-ratelimit-limit-requests',
-  'x-ratelimit-limit',
-  'ratelimit-limit'
-] as const;
-const TOKEN_HEADERS = ['x-ratelimit-remaining-tokens'] as const;
-const LIMIT_TOKEN_HEADERS = ['x-ratelimit-limit-tokens'] as const;
 const BLOCKED_NETWORKS = new BlockList();
 
 for (const [network, prefix] of [
@@ -631,32 +631,40 @@ export async function testModelMessage(
       ? configuredModelID
       : payload.modelKey;
   const packageName = getProviderPackageName(provider);
-  const useResponses = packageName.toLowerCase().includes('responses');
-  const endpoint = useResponses ? '/responses' : '/chat/completions';
   const headers = {
     'Content-Type': 'application/json',
     ...getProviderHeaders(provider, env),
     Authorization: `Bearer ${apiKey}`
   };
-  const body = getProviderBody(provider, env);
-  const requestBody = useResponses
-    ? { ...body, model: targetModel, input: payload.prompt }
-    : {
-        ...body,
-        model: targetModel,
-        messages: [{ role: 'user', content: payload.prompt }],
-        max_tokens: 64
-      };
+  const configuredBody = getProviderBody(provider, env);
+
+  const sendModelRequest = async (
+    endpoint: '/chat/completions' | '/responses',
+    requestBody: Record<string, unknown>
+  ) =>
+    fetch(`${cleanBaseUrl}${endpoint}`, {
+      method: 'POST',
+      headers:
+        requestBody.stream === true
+          ? { Accept: 'text/event-stream, application/json', ...headers }
+          : headers,
+      body: JSON.stringify(requestBody),
+      redirect: 'manual',
+      signal: AbortSignal.timeout(30000)
+    });
+
+  // Gunakan /chat/completions sebagai endpoint utama pengujian teks
+  let endpoint: '/chat/completions' | '/responses' = '/chat/completions';
+  let activeRequestBody: Record<string, unknown> = {
+    ...configuredBody,
+    model: targetModel,
+    messages: [{ role: 'user', content: payload.prompt }],
+    max_tokens: 512
+  };
 
   let response: Response;
   try {
-    response = await fetch(`${cleanBaseUrl}${endpoint}`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(requestBody),
-      redirect: 'manual',
-      signal: AbortSignal.timeout(15000)
-    });
+    response = await sendModelRequest(endpoint, activeRequestBody);
   } catch (error) {
     const latencyMs = Math.round(performance.now() - started);
     const isTimeout = error instanceof Error && error.name === 'TimeoutError';
@@ -664,73 +672,148 @@ export async function testModelMessage(
       success: false,
       latencyMs,
       errorMessage: isTimeout
-        ? 'Timeout setelah 15000ms saat mengirim pesan uji.'
+        ? 'Timeout setelah 30000ms saat mengirim pesan uji.'
         : 'Tidak dapat terhubung ke endpoint model provider.'
     };
   }
 
+  // Fallback ke /responses jika endpoint mewajibkannya, dan/atau retry dengan stream: true
+  // jika provider hanya menerima mode streaming.
   if (!response.ok) {
-    const errorText = await getResponseErrorText(response);
-    return {
-      success: false,
-      latencyMs: Math.round(performance.now() - started),
-      statusCode: response.status,
-      errorMessage: getConnectionFailureMessageForStatus(response.status, errorText, endpoint)
-    };
+    let errorText = await getResponseErrorText(response);
+
+    if (shouldFallbackToResponses(response.status, errorText, packageName)) {
+      endpoint = '/responses';
+      activeRequestBody = {
+        ...configuredBody,
+        model: targetModel,
+        input: payload.prompt
+      };
+      try {
+        response = await sendModelRequest(endpoint, activeRequestBody);
+      } catch (error) {
+        const latencyMs = Math.round(performance.now() - started);
+        const isTimeout = error instanceof Error && error.name === 'TimeoutError';
+        return {
+          success: false,
+          latencyMs,
+          errorMessage: isTimeout
+            ? 'Timeout setelah 30000ms saat mengirim pesan uji.'
+            : 'Tidak dapat terhubung ke endpoint /responses provider.'
+        };
+      }
+
+      if (!response.ok) {
+        errorText = await getResponseErrorText(response);
+      }
+    }
+
+    if (
+      !response.ok &&
+      activeRequestBody.stream !== true &&
+      shouldRetryWithStream(response.status, errorText)
+    ) {
+      activeRequestBody = { ...activeRequestBody, stream: true };
+      try {
+        response = await sendModelRequest(endpoint, activeRequestBody);
+      } catch (error) {
+        const latencyMs = Math.round(performance.now() - started);
+        const isTimeout = error instanceof Error && error.name === 'TimeoutError';
+        return {
+          success: false,
+          latencyMs,
+          errorMessage: isTimeout
+            ? 'Timeout setelah 30000ms saat mengirim pesan uji streaming.'
+            : `Tidak dapat terhubung ke endpoint ${endpoint} dalam mode streaming.`
+        };
+      }
+
+      if (!response.ok) {
+        errorText = await getResponseErrorText(response);
+      }
+    }
+
+    if (!response.ok) {
+      return {
+        success: false,
+        latencyMs: Math.round(performance.now() - started),
+        statusCode: response.status,
+        errorMessage: getConnectionFailureMessageForStatus(response.status, errorText, endpoint)
+      };
+    }
   }
 
   try {
-    const body: unknown = await response.json();
-    const replyText = extractReplyText(body);
+    const rawText = await response.text();
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      const sseText = extractReplyTextFromSse(rawText);
+      if (sseText) {
+        return {
+          success: true,
+          latencyMs: Math.round(performance.now() - started),
+          statusCode: response.status,
+          replyText: sseText
+        };
+      }
+      return {
+        success: false,
+        latencyMs: Math.round(performance.now() - started),
+        statusCode: response.status,
+        errorMessage: 'Provider mengembalikan respons yang bukan JSON valid.'
+      };
+    }
+
+    const extractedText = extractReplyText(parsed);
+    const replyText = extractedText ?? summarizeRawJsonResponse(parsed);
     return {
       success: true,
       latencyMs: Math.round(performance.now() - started),
       statusCode: response.status,
-      ...(replyText !== undefined ? { replyText } : {})
+      replyText
     };
   } catch {
     return {
       success: false,
       latencyMs: Math.round(performance.now() - started),
       statusCode: response.status,
-      errorMessage: 'Provider mengembalikan respons yang bukan JSON valid.'
+      errorMessage: 'Gagal membaca respons dari provider.'
     };
   }
 }
 
-function extractReplyText(body: unknown): string | undefined {
-  if (!isRecord(body)) return undefined;
-  if (typeof body.output_text === 'string') return body.output_text;
+function shouldRetryWithStream(statusCode: number, errorText: string): boolean {
+  if (statusCode !== 400 && statusCode !== 422 && statusCode !== 501) {
+    return false;
+  }
+  return /stream(?:ing)?\s*(?:mode\s*)?(?:only|required|must\s+be\s+true)|set\s+["'`]?stream["'`]?\s*(?:to|=)\s*true|stream_required|只接受流式|仅支持流式|流式输出|stream\s*设为\s*true/i.test(
+    errorText
+  );
+}
 
-  const choices = body.choices;
-  if (Array.isArray(choices) && isRecord(choices[0])) {
-    const message = choices[0].message;
-    if (isRecord(message)) {
-      if (typeof message.content === 'string') return message.content;
-      if (Array.isArray(message.content)) {
-        const text = message.content
-          .filter(isRecord)
-          .map((part) => part.text)
-          .filter((part): part is string => typeof part === 'string')
-          .join('');
-        if (text) return text;
-      }
+function shouldFallbackToResponses(
+  statusCode: number,
+  errorText: string,
+  packageName: string
+): boolean {
+  if (statusCode === 404 || statusCode === 405) {
+    return true;
+  }
+  if (statusCode === 400 || statusCode === 422 || statusCode === 501) {
+    if (
+      /\/responses\b|responses\s*(api|endpoint)|not\s+supported\s+in\s+.*chat\/completions|use\s+.*responses|only\s+supported\s+in\s+.*responses/i.test(
+        errorText
+      )
+    ) {
+      return true;
+    }
+    if (packageName.toLowerCase().includes('responses') && /\b(input|messages)\b/i.test(errorText)) {
+      return true;
     }
   }
-
-  if (Array.isArray(body.output) && isRecord(body.output[0])) {
-    const content = body.output[0].content;
-    if (Array.isArray(content)) {
-      const text = content
-        .filter(isRecord)
-        .map((part) => part.text)
-        .filter((part): part is string => typeof part === 'string')
-        .join('');
-      if (text) return text;
-    }
-  }
-
-  return undefined;
+  return false;
 }
 
 async function readDetectedModels(response: Response): Promise<string[] | undefined> {
@@ -783,6 +866,9 @@ function getConnectionFailureMessageForStatus(
   endpoint: string
 ): string {
   if (statusCode === 401 || statusCode === 403) {
+    if (errorText) {
+      return `Akses ditolak (HTTP ${statusCode}): ${errorText.slice(0, 240)}`;
+    }
     return `API key ditolak (HTTP ${statusCode}). Periksa API key dan izin akses.`;
   }
   if (statusCode === 404 || statusCode === 405) {
@@ -801,40 +887,8 @@ async function getConnectionFailureMessage(response: Response): Promise<string> 
 
 // ---------- Kuota ----------
 
-// Mendukung angka biasa ("120") maupun format terstruktur ("remaining=120" / "r=120").
-function parseHeaderNumber(value: string | null): number | undefined {
-  if (value === null) return undefined;
-  const match = /(?:remaining=|r=)?(\d+(?:\.\d+)?)/i.exec(value);
-  return match ? Number(match[1]) : undefined;
-}
-
-function firstHeaderNumber(headers: Headers, names: readonly string[]): number | undefined {
-  for (const name of names) {
-    const parsed = parseHeaderNumber(headers.get(name));
-    if (parsed !== undefined) return parsed;
-  }
-  return undefined;
-}
-
 export function parseRateLimit(headers: Headers): ProviderQuota | undefined {
-  const remainingRequests = firstHeaderNumber(headers, REQUEST_HEADERS);
-  const limitRequests = firstHeaderNumber(headers, LIMIT_REQUEST_HEADERS);
-  const remainingTokens = firstHeaderNumber(headers, TOKEN_HEADERS);
-  const limitTokens = firstHeaderNumber(headers, LIMIT_TOKEN_HEADERS);
-  if (
-    remainingRequests === undefined &&
-    limitRequests === undefined &&
-    remainingTokens === undefined &&
-    limitTokens === undefined
-  ) {
-    return undefined;
-  }
-  const quota: ProviderQuota = {};
-  if (remainingRequests !== undefined) quota.remainingRequests = remainingRequests;
-  if (limitRequests !== undefined) quota.limitRequests = limitRequests;
-  if (remainingTokens !== undefined) quota.remainingTokens = remainingTokens;
-  if (limitTokens !== undefined) quota.limitTokens = limitTokens;
-  return quota;
+  return inspectQuotaHeaders(headers).quota;
 }
 
 export function formatRateLimitRemaining(rateLimit?: ProviderQuota): string | undefined {
@@ -1042,7 +1096,8 @@ export async function resolveAutoQuota(
   timeoutMs: number = QUOTA_PROBE_TIMEOUT_MS,
   checkBilling = true
 ): Promise<AutoQuotaResult> {
-  const rateLimit = responseHeaders ? parseRateLimit(responseHeaders) : undefined;
+  const headerInspection = responseHeaders ? inspectQuotaHeaders(responseHeaders) : {};
+  const rateLimit = headerInspection.quota;
   const rateLimitRemaining = formatRateLimitRemaining(rateLimit);
 
   const billing = checkBilling
@@ -1052,6 +1107,7 @@ export async function resolveAutoQuota(
   if (billing) {
     return {
       quotaSource: 'billing-api',
+      hasQuota: true,
       remainingCredits: billing.remainingCredits,
       totalCredits: billing.totalCredits,
       usedCredits: billing.usedCredits,
@@ -1066,15 +1122,38 @@ export async function resolveAutoQuota(
     };
   }
 
-  if (rateLimit) {
+  // probeBilling gagal: coba endpoint kuota khas relay / aggregator China.
+  const apiQuota = checkBilling
+    ? await fetchQuotaFromApis(
+        baseURL,
+        headers,
+        fetchImpl,
+        Math.min(timeoutMs, QUOTA_API_TIMEOUT_MS)
+      )
+    : undefined;
+
+  const remainingCredits = apiQuota?.remainingCredits ?? headerInspection.remainingCredits;
+  const totalCredits = apiQuota?.totalCredits;
+  const usedCredits = apiQuota?.usedCredits;
+  const creditUnit = apiQuota?.creditUnit ?? headerInspection.creditUnit;
+  const mergedQuota =
+    apiQuota?.quota || rateLimit ? { ...rateLimit, ...apiQuota?.quota } : undefined;
+  const hasCreditValue = apiQuota !== undefined || headerInspection.remainingCredits !== undefined;
+
+  if (hasCreditValue || rateLimit) {
     return {
-      quotaSource: 'rate-limit-header',
+      quotaSource: hasCreditValue ? 'billing-api' : 'rate-limit-header',
+      hasQuota: true,
+      ...(remainingCredits !== undefined ? { remainingCredits } : {}),
+      ...(totalCredits !== undefined ? { totalCredits } : {}),
+      ...(usedCredits !== undefined ? { usedCredits } : {}),
+      ...(creditUnit ? { creditUnit } : {}),
       ...(rateLimitRemaining ? { rateLimitRemaining } : {}),
-      quota: rateLimit
+      ...(mergedQuota ? { quota: mergedQuota } : {})
     };
   }
 
-  return { quotaSource: 'manual' };
+  return { quotaSource: 'manual', hasQuota: false };
 }
 
 // ---------- Probe ----------
@@ -1101,7 +1180,8 @@ export async function probeProvider(
       message: 'baseURL tidak dikonfigurasi',
       checkedAt,
       lastChecked: checkedAt,
-      quotaSource: 'manual'
+      quotaSource: 'manual',
+      hasQuota: false
     };
   }
   if (!target.apiKey) {
@@ -1112,7 +1192,8 @@ export async function probeProvider(
       message: 'API key tidak tersedia',
       checkedAt,
       lastChecked: checkedAt,
-      quotaSource: 'manual'
+      quotaSource: 'manual',
+      hasQuota: false
     };
   }
 
@@ -1139,7 +1220,8 @@ export async function probeProvider(
       checkedAt,
       lastChecked: checkedAt,
       latencyMs: Date.now() - started,
-      quotaSource: 'manual'
+      quotaSource: 'manual',
+      hasQuota: false
     };
   }
 

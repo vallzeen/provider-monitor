@@ -134,10 +134,6 @@ export const ProviderFormModal: React.FC<ProviderFormModalProps> = ({
   const [jsonImportError, setJsonImportError] = useState<string | null>(null);
   const [jsonImportNotice, setJsonImportNotice] = useState<string | null>(null);
   const [tagsInput, setTagsInput] = useState('');
-  const [creditUsed, setCreditUsed] = useState('');
-  const [creditLimit, setCreditLimit] = useState('');
-  const [creditCurrency, setCreditCurrency] = useState('$');
-  const [creditResetAt, setCreditResetAt] = useState('');
   const [notes, setNotes] = useState('');
   const [models, setModels] = useState<ModelRowState[]>([createEmptyModelRow()]);
   const [formError, setFormError] = useState<string | null>(null);
@@ -167,14 +163,6 @@ export const ProviderFormModal: React.FC<ProviderFormModalProps> = ({
       setEnvVarName(provider.envVarName ?? '');
       setPackageName(normalizeV2Package(provider.package ?? provider.config?.package, provider.npm ?? provider.config?.npm));
       setTagsInput(provider.tags.join(', '));
-      setCreditUsed(
-        provider.meta.creditUsed !== undefined ? String(provider.meta.creditUsed) : ''
-      );
-      setCreditLimit(
-        provider.meta.creditLimit !== undefined ? String(provider.meta.creditLimit) : ''
-      );
-      setCreditCurrency(provider.meta.creditCurrency ?? '$');
-      setCreditResetAt(provider.meta.creditResetAt ?? '');
       setNotes(provider.meta.notes ?? '');
 
       if (provider.models.length > 0) {
@@ -202,10 +190,6 @@ export const ProviderFormModal: React.FC<ProviderFormModalProps> = ({
       setEnvVarName('');
       setPackageName(DEFAULT_V2_PACKAGE);
       setTagsInput('');
-      setCreditUsed('');
-      setCreditLimit('');
-      setCreditCurrency('$');
-      setCreditResetAt('');
       setNotes('');
       setModels([createEmptyModelRow()]);
     }
@@ -519,16 +503,6 @@ export const ProviderFormModal: React.FC<ProviderFormModalProps> = ({
       return;
     }
 
-    const parsedCreditUsed = creditUsed.trim() === '' ? undefined : Number(creditUsed);
-    const parsedCreditLimit = creditLimit.trim() === '' ? undefined : Number(creditLimit);
-    if (
-      (parsedCreditUsed !== undefined && Number.isNaN(parsedCreditUsed)) ||
-      (parsedCreditLimit !== undefined && Number.isNaN(parsedCreditLimit))
-    ) {
-      setFormError('Nilai kredit terpakai dan limit harus berupa angka yang valid.');
-      return;
-    }
-
     // Validate & build models map
     const modelsRecord: Record<string, OpenCodeModelConfig> = {};
     const seenKeys = new Set<string>();
@@ -613,11 +587,7 @@ export const ProviderFormModal: React.FC<ProviderFormModalProps> = ({
       active,
       dashboardUrl: trimmedDashboardUrl,
       tags: parsedTags,
-      notes: notes.trim() || undefined,
-      creditUsed: parsedCreditUsed,
-      creditLimit: parsedCreditLimit,
-      creditCurrency: creditCurrency.trim() || undefined,
-      creditResetAt: creditResetAt.trim() || undefined
+      notes: notes.trim() || undefined
     };
 
     const payload: UpsertProviderPayload = {
@@ -966,7 +936,7 @@ export const ProviderFormModal: React.FC<ProviderFormModalProps> = ({
                         type="button"
                         onClick={() => setPackageName(preset.value)}
                         title={preset.value}
-                        className={`rounded-md border px-1.5 py-0.5 text-[10px] font-medium transition ${
+                        className={`rounded-md border px-1.5 py-0.5 text-[11px] font-medium transition ${
                           isSelected
                             ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-200'
                             : 'border-slate-700/80 bg-slate-900 text-slate-400 hover:border-slate-600 hover:text-slate-200'
@@ -994,62 +964,15 @@ export const ProviderFormModal: React.FC<ProviderFormModalProps> = ({
             </div>
           </section>
 
-          {/* Manual Credits & Notes */}
+          {/* Notes */}
           <section className="space-y-3 rounded-md border border-slate-800/80 bg-slate-950/40 p-4">
-            <h3 className="text-sm font-medium text-slate-200">
-              Catatan dan limit manual (opsional)
-            </h3>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <div>
-                <label className="mb-1 block text-[11px] text-slate-400">Terpakai</label>
-                <input
-                  type="number"
-                  step="any"
-                  value={creditUsed}
-                  onChange={(e) => setCreditUsed(e.target.value)}
-                  placeholder="0"
-                  className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-slate-100 outline-none focus:border-cyan-500"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-[11px] text-slate-400">Limit</label>
-                <input
-                  type="number"
-                  step="any"
-                  value={creditLimit}
-                  onChange={(e) => setCreditLimit(e.target.value)}
-                  placeholder="100"
-                  className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-slate-100 outline-none focus:border-cyan-500"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-[11px] text-slate-400">Mata Uang / Unit</label>
-                <input
-                  type="text"
-                  value={creditCurrency}
-                  onChange={(e) => setCreditCurrency(e.target.value)}
-                  placeholder="$"
-                  className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 outline-none focus:border-cyan-500"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-[11px] text-slate-400">Jadwal Reset</label>
-                <input
-                  type="text"
-                  value={creditResetAt}
-                  onChange={(e) => setCreditResetAt(e.target.value)}
-                  placeholder="Tiap bulan"
-                  className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 outline-none focus:border-cyan-500"
-                />
-              </div>
-            </div>
+            <h3 className="text-sm font-medium text-slate-200">Catatan (opsional)</h3>
             <div>
-              <label className="mb-1 block text-[11px] text-slate-400">Catatan</label>
               <input
                 type="text"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="Catatan tambahan mengenai kuota, RPM, atau akun..."
+                placeholder="Catatan tambahan mengenai provider atau akun..."
                 className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 outline-none focus:border-cyan-500"
               />
             </div>
@@ -1108,7 +1031,7 @@ export const ProviderFormModal: React.FC<ProviderFormModalProps> = ({
                         <div className="flex items-center gap-2 pb-0.5">
                           <label
                             title="Nonaktifkan model ini (disabled: true)"
-                            className="inline-flex cursor-pointer items-center gap-1 text-[10px] text-slate-400"
+                            className="inline-flex cursor-pointer items-center gap-1 text-[11px] text-slate-400"
                           >
                             <input
                               type="checkbox"

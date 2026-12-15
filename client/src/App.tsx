@@ -29,6 +29,7 @@ import { ModelListModal, type ModelListItem } from './components/ModelListModal'
 import { TestDock } from './components/TestDock';
 import { OverviewPage } from './pages/OverviewPage';
 import { ProvidersPage } from './pages/ProvidersPage';
+import { FreeChinesePage } from './pages/FreeChinesePage';
 import { GeminiPage } from './pages/GeminiPage';
 import { PlaygroundPage } from './pages/PlaygroundPage';
 import { RoutingPage } from './pages/RoutingPage';
@@ -38,6 +39,7 @@ import { ConfigPage } from './pages/ConfigPage';
 type FilterMode = 'all' | 'online' | 'offline' | 'active' | 'inactive';
 
 const APP_VERSION = 'v1.0';
+const SIDEBAR_COLLAPSED_STORAGE_KEY = 'provider-monitor-sidebar-collapsed';
 
 interface TestTarget {
   providerId: string;
@@ -83,6 +85,9 @@ function mergeStatusIntoProvider(
         ? incoming.rateLimitRemaining
         : incoming.rateLimitRemaining ?? provider.status?.rateLimitRemaining,
       quota: hasIncomingAutoQuota ? incoming.quota : incoming.quota ?? provider.status?.quota,
+      hasQuota: hasIncomingAutoQuota
+        ? incoming.hasQuota ?? true
+        : incoming.hasQuota ?? provider.status?.hasQuota,
       credits: hasIncomingAutoQuota
         ? incoming.credits
         : incoming.credits ?? provider.status?.credits
@@ -115,6 +120,13 @@ export function App() {
   const [forceLogin, setForceLogin] = useState(false);
   const [page, setPage] = useState<PageId>('overview');
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [searchQuery, setSearchQuery] = useState('');
   const [range, setRange] = useState<OverviewRange>('24h');
 
@@ -142,6 +154,18 @@ export function App() {
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((item) => item.id !== id));
+  }, []);
+
+  const toggleSidebarCollapsed = useCallback(() => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, String(next));
+      } catch {
+        // Penyimpanan tidak tersedia (mis. mode privat). Status tetap berlaku untuk sesi ini.
+      }
+      return next;
+    });
   }, []);
 
   const addToast = useCallback(
@@ -377,6 +401,21 @@ export function App() {
             onToast={addToast}
           />
         );
+      case 'free-chinese':
+        return (
+          <FreeChinesePage
+            providers={providers}
+            loading={providersLoading}
+            searchQuery={searchQuery}
+            onEdit={handleOpenEdit}
+            onDeleted={handleProviderDeleted}
+            onOpenModels={setModelProvider}
+            onStatusUpdated={handleProviderStatusUpdated}
+            onMetaUpdated={() => loadProviders(false)}
+            onUnauthorized={handleUnauthorized}
+            onToast={addToast}
+          />
+        );
       case 'gemini':
         return (
           <GeminiPage
@@ -441,9 +480,13 @@ export function App() {
           open={sidebarOpen}
           onClose={() => setSidebarOpen(false)}
           version={APP_VERSION}
+          collapsed={sidebarCollapsed}
+          onToggleCollapsed={toggleSidebarCollapsed}
         />
 
-        <div className="md:pl-[248px]">
+        <div
+          className={`app-content md:pl-[260px] ${sidebarCollapsed ? 'md:!pl-[72px]' : ''}`}
+        >
           <TopBar
             onOpenMenu={() => setSidebarOpen(true)}
             searchQuery={searchQuery}
@@ -457,6 +500,7 @@ export function App() {
             }}
             serverOnline={serverOnline}
             serverLabel={serverOnline ? 'Local / Network Active' : 'Server Offline'}
+            configLabel="opencode.json · local first"
           />
 
           <main className="mx-auto max-w-[1440px] px-4 py-5 sm:px-6 lg:px-8">

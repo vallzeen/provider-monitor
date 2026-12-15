@@ -6,6 +6,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import {
+  extractReplyText,
+  summarizeRawJsonResponse
+} from '../../shared/extractReplyText.js';
+import {
   loadProbeTargets,
   parseRateLimit,
   probeBilling,
@@ -217,7 +221,7 @@ describe('probeProvider', () => {
   });
 
   describe('testModelMessage', () => {
-    it('resolves registered credentials, headers, body, and upstream model mapping', async () => {
+    it('uses /chat/completions as primary endpoint with max_tokens 512 and resolves credentials/headers/body', async () => {
       const configDir = await mkdtemp(path.join(os.tmpdir(), 'provider-message-test-'));
       const originalConfigDir = process.env.OPENCODE_CONFIG_DIR;
       const originalDeployMode = process.env.DEPLOY_MODE;
@@ -247,7 +251,11 @@ describe('probeProvider', () => {
             body: JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>
           });
           response.writeHead(200, { 'content-type': 'application/json' });
-          response.end(JSON.stringify({ output_text: 'Test reply' }));
+          response.end(
+            JSON.stringify({
+              choices: [{ message: { content: 'Halo dari chat completions' } }]
+            })
+          );
         });
       });
 
@@ -285,14 +293,15 @@ describe('probeProvider', () => {
 
         assert.equal(result.success, true);
         assert.equal(result.statusCode, 200);
-        assert.equal(result.replyText, 'Test reply');
+        assert.equal(result.replyText, 'Halo dari chat completions');
         assert.equal(typeof result.latencyMs, 'number');
         assert.equal(requests.length, 1);
-        assert.equal(requests[0].url, '/v1/responses');
+        assert.equal(requests[0].url, '/v1/chat/completions');
         assert.equal(requests[0].authorization, 'Bearer resolved-provider-key');
         assert.equal(requests[0].tenant, 'tenant-42');
         assert.equal(requests[0].body.model, 'upstream-model');
-        assert.equal(requests[0].body.input, '1 + 1');
+        assert.deepEqual(requests[0].body.messages, [{ role: 'user', content: '1 + 1' }]);
+        assert.equal(requests[0].body.max_tokens, 512);
         assert.equal(requests[0].body.temperature, 0.25);
       } finally {
         await new Promise<void>((resolve, reject) => {
@@ -304,6 +313,322 @@ describe('probeProvider', () => {
         if (originalDeployMode === undefined) delete process.env.DEPLOY_MODE;
         else process.env.DEPLOY_MODE = originalDeployMode;
       }
+    });
+
+    it('falls back to /responses only when /chat/completions explicitly requires it', async () => {
+      const configDir = await mkdtemp(path.join(os.tmpdir(), 'provider-responses-fallback-'));
+      const originalConfigDir = process.env.OPENCODE_CONFIG_DIR;
+      const originalDeployMode = process.env.DEPLOY_MODE;
+      process.env.OPENCODE_CONFIG_DIR = configDir;
+      process.env.DEPLOY_MODE = 'local';
+      const urls: string[] = [];
+      const server = createServer((request, response) => {
+        const chunks: Buffer[] = [];
+        request.on('data', (chunk: Buffer) => chunks.push(chunk));
+        request.on('end', () => {
+          urls.push(request.url ?? '');
+          if (request.url === '/v1/chat/completions') {
+            response.writeHead(400, { 'content-type': 'application/json' });
+            response.end(
+              JSON.stringify({
+                error: { message: 'This model is only supported in v1/responses endpoint' }
+              })
+            );
+            return;
+          }
+          response.writeHead(200, { 'content-type': 'application/json' });
+          response.end(JSON.stringify({ output_text: 'Balasan dari Responses API' }));
+        });
+      });
+
+      server.listen(0, '127.0.0.1');
+      await once(server, 'listening');
+      const address = server.address();
+      assert.ok(address && typeof address !== 'string');
+
+      try {
+        await writeFile(
+          path.join(configDir, 'opencode.json'),
+          JSON.stringify({
+            providers: {
+              resp: {
+                settings: { baseURL: `http://127.0.0.1:${address.port}/v1`, apiKey: 'sk-resp' },
+                models: { m1: { modelID: 'o-resp-1' } }
+              }
+            }
+          })
+        );
+
+        const result = await testModelMessage({
+          providerId: 'resp',
+          modelKey: 'm1',
+          prompt: 'Tes fallback'
+        });
+
+        assert.equal(result.success, true);
+        assert.equal(result.statusCode, 200);
+        assert.equal(result.replyText, 'Balasan dari Responses API');
+        assert.deepEqual(urls, ['/v1/chat/completions', '/v1/responses']);
+      } finally {
+        await new Promise<void>((resolve, reject) => {
+          server.close((error) => (error ? reject(error) : resolve()));
+        });
+        await rm(configDir, { recursive: true, force: true });
+        if (originalConfigDir === undefined) delete process.env.OPENCODE_CONFIG_DIR;
+        else process.env.OPENCODE_CONFIG_DIR = originalConfigDir;
+        if (originalDeployMode === undefined) delete process.env.DEPLOY_MODE;
+        else process.env.DEPLOY_MODE = originalDeployMode;
+      }
+    });
+
+    it('summarizes raw JSON when HTTP 200 has no recognized text fields', async () => {
+      const configDir = await mkdtemp(path.join(os.tmpdir(), 'provider-raw-json-'));
+      const originalConfigDir = process.env.OPENCODE_CONFIG_DIR;
+      const originalDeployMode = process.env.DEPLOY_MODE;
+      process.env.OPENCODE_CONFIG_DIR = configDir;
+      process.env.DEPLOY_MODE = 'local';
+      const server = createServer((_request, response) => {
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ id: 'weird-123', custom_field: 'debug-me' }));
+      });
+
+      server.listen(0, '127.0.0.1');
+      await once(server, 'listening');
+      const address = server.address();
+      assert.ok(address && typeof address !== 'string');
+
+      try {
+        await writeFile(
+          path.join(configDir, 'opencode.json'),
+          JSON.stringify({
+            providers: {
+              weird: {
+                settings: { baseURL: `http://127.0.0.1:${address.port}/v1`, apiKey: 'sk-w' },
+                models: { m1: { modelID: 'weird-model' } }
+              }
+            }
+          })
+        );
+
+        const result = await testModelMessage({
+          providerId: 'weird',
+          modelKey: 'm1',
+          prompt: 'Halo'
+        });
+
+        assert.equal(result.success, true);
+        assert.equal(result.statusCode, 200);
+        assert.match(result.replyText ?? '', /\[Raw JSON HTTP 200\]/);
+        assert.match(result.replyText ?? '', /weird-123/);
+      } finally {
+        await new Promise<void>((resolve, reject) => {
+          server.close((error) => (error ? reject(error) : resolve()));
+        });
+        await rm(configDir, { recursive: true, force: true });
+        if (originalConfigDir === undefined) delete process.env.OPENCODE_CONFIG_DIR;
+        else process.env.OPENCODE_CONFIG_DIR = originalConfigDir;
+        if (originalDeployMode === undefined) delete process.env.DEPLOY_MODE;
+        else process.env.DEPLOY_MODE = originalDeployMode;
+      }
+    });
+
+    it('auto-retries with stream: true after /responses fallback and extracts SSE deltas cleanly', async () => {
+      const configDir = await mkdtemp(path.join(os.tmpdir(), 'provider-stream-retry-'));
+      const originalConfigDir = process.env.OPENCODE_CONFIG_DIR;
+      const originalDeployMode = process.env.DEPLOY_MODE;
+      process.env.OPENCODE_CONFIG_DIR = configDir;
+      process.env.DEPLOY_MODE = 'local';
+      const seenRequests: Array<{ url: string; stream?: boolean }> = [];
+      const server = createServer((request, response) => {
+        const chunks: Buffer[] = [];
+        request.on('data', (chunk: Buffer) => chunks.push(chunk));
+        request.on('end', () => {
+          const parsedBody = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
+            stream?: boolean;
+          };
+          seenRequests.push({ url: request.url ?? '', stream: parsedBody.stream });
+
+          if (request.url === '/v1/chat/completions') {
+            response.writeHead(404, { 'content-type': 'application/json' });
+            response.end(
+              JSON.stringify({
+                error: { message: 'This service only supports the Responses API.' }
+              })
+            );
+            return;
+          }
+
+          if (parsedBody.stream !== true) {
+            response.writeHead(400, { 'content-type': 'application/json' });
+            response.end(
+              JSON.stringify({
+                error: {
+                  code: 'stream_required',
+                  message: 'Jarvis answers in streaming mode only; set stream to true.'
+                }
+              })
+            );
+            return;
+          }
+
+          response.writeHead(200, { 'content-type': 'text/event-stream' });
+          response.end(
+            [
+              'event: response.reasoning_summary_text.delta',
+              'data: {"type":"response.reasoning_summary_text.delta","delta":"thinking..."}',
+              '',
+              'event: response.output_text.delta',
+              'data: {"type":"response.output_text.delta","delta":"Halo "}',
+              '',
+              'event: response.output_text.delta',
+              'data: {"type":"response.output_text.delta","delta":"dunia!"}',
+              '',
+              'event: response.completed',
+              'data: {"type":"response.completed","response":{"output":[{"type":"message","content":[{"type":"output_text","text":"Halo dunia!"}]}]}}',
+              ''
+            ].join('\n')
+          );
+        });
+      });
+
+      server.listen(0, '127.0.0.1');
+      await once(server, 'listening');
+      const address = server.address();
+      assert.ok(address && typeof address !== 'string');
+
+      try {
+        await writeFile(
+          path.join(configDir, 'opencode.json'),
+          JSON.stringify({
+            providers: {
+              'stream-only': {
+                package: '@opencode/ai/providers/openai-compatible/responses',
+                settings: { baseURL: `http://127.0.0.1:${address.port}/v1`, apiKey: 'sk-stream' },
+                models: { m1: { modelID: 'gpt-6.1-sol' } }
+              }
+            }
+          })
+        );
+
+        const result = await testModelMessage({
+          providerId: 'stream-only',
+          modelKey: 'm1',
+          prompt: 'Halo'
+        });
+
+        assert.equal(result.success, true);
+        assert.equal(result.statusCode, 200);
+        assert.equal(result.replyText, 'Halo dunia!');
+        assert.deepEqual(seenRequests, [
+          { url: '/v1/chat/completions', stream: undefined },
+          { url: '/v1/responses', stream: undefined },
+          { url: '/v1/responses', stream: true }
+        ]);
+      } finally {
+        await new Promise<void>((resolve, reject) => {
+          server.close((error) => (error ? reject(error) : resolve()));
+        });
+        await rm(configDir, { recursive: true, force: true });
+        if (originalConfigDir === undefined) delete process.env.OPENCODE_CONFIG_DIR;
+        else process.env.OPENCODE_CONFIG_DIR = originalConfigDir;
+        if (originalDeployMode === undefined) delete process.env.DEPLOY_MODE;
+        else process.env.DEPLOY_MODE = originalDeployMode;
+      }
+    });
+
+    it('surfaces upstream HTTP 403 error message instead of generic API key error', async () => {
+      const configDir = await mkdtemp(path.join(os.tmpdir(), 'provider-403-detail-'));
+      const originalConfigDir = process.env.OPENCODE_CONFIG_DIR;
+      const originalDeployMode = process.env.DEPLOY_MODE;
+      process.env.OPENCODE_CONFIG_DIR = configDir;
+      process.env.DEPLOY_MODE = 'local';
+      const server = createServer((_request, response) => {
+        response.writeHead(403, { 'content-type': 'application/json' });
+        response.end(
+          JSON.stringify({
+            error: {
+              code: 'client_not_allowed',
+              message: 'Only official interactive coding clients are allowed'
+            }
+          })
+        );
+      });
+
+      server.listen(0, '127.0.0.1');
+      await once(server, 'listening');
+      const address = server.address();
+      assert.ok(address && typeof address !== 'string');
+
+      try {
+        await writeFile(
+          path.join(configDir, 'opencode.json'),
+          JSON.stringify({
+            providers: {
+              restricted: {
+                settings: { baseURL: `http://127.0.0.1:${address.port}/v1`, apiKey: 'sk-ok' },
+                models: { m1: { modelID: 'gpt-6.1-sol' } }
+              }
+            }
+          })
+        );
+
+        const result = await testModelMessage({
+          providerId: 'restricted',
+          modelKey: 'm1',
+          prompt: 'Halo'
+        });
+
+        assert.equal(result.success, false);
+        assert.equal(result.statusCode, 403);
+        assert.match(result.errorMessage ?? '', /Only official interactive coding clients are allowed/);
+      } finally {
+        await new Promise<void>((resolve, reject) => {
+          server.close((error) => (error ? reject(error) : resolve()));
+        });
+        await rm(configDir, { recursive: true, force: true });
+        if (originalConfigDir === undefined) delete process.env.OPENCODE_CONFIG_DIR;
+        else process.env.OPENCODE_CONFIG_DIR = originalConfigDir;
+        if (originalDeployMode === undefined) delete process.env.DEPLOY_MODE;
+        else process.env.DEPLOY_MODE = originalDeployMode;
+      }
+    });
+  });
+
+  describe('extractReplyText multi-format parser', () => {
+    it('mengekstrak teks dari seluruh format prioritas', () => {
+      assert.equal(
+        extractReplyText({ choices: [{ message: { content: 'Chat string' } }] }),
+        'Chat string'
+      );
+      assert.equal(
+        extractReplyText({
+          choices: [{ message: { content: [{ type: 'text', text: 'Block 1 ' }, { type: 'text', text: 'Block 2' }] } }]
+        }),
+        'Block 1 Block 2'
+      );
+      assert.equal(extractReplyText({ choices: [{ text: 'Legacy text' }] }), 'Legacy text');
+      assert.equal(extractReplyText({ output_text: 'Resp output_text' }), 'Resp output_text');
+      assert.equal(
+        extractReplyText({
+          output: [
+            { type: 'reasoning', summary: [] },
+            { type: 'message', content: [{ type: 'output_text', text: 'Resp nested' }] }
+          ]
+        }),
+        'Resp nested'
+      );
+      assert.equal(
+        extractReplyText({ content: [{ type: 'text', text: 'Anthropic native' }] }),
+        'Anthropic native'
+      );
+      assert.equal(
+        extractReplyText({
+          candidates: [{ content: { parts: [{ text: 'Gemini native' }] } }]
+        }),
+        'Gemini native'
+      );
+      assert.equal(extractReplyText({ empty: true }), undefined);
+      assert.match(summarizeRawJsonResponse({ foo: 'bar' }), /"foo":"bar"/);
     });
   });
 

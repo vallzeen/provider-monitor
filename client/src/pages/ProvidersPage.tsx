@@ -77,7 +77,7 @@ export const ProvidersPage: React.FC<ProvidersPageProps> = ({
         <div>
           <p className="label-caps">Konfigurasi Provider</p>
           <h1 className="mt-1 text-xl font-semibold tracking-tight text-ink">OpenCode Providers</h1>
-          <p className="mt-1 flex flex-wrap items-center gap-3 text-xs text-ink-secondary">
+          <p className="mt-1 flex flex-wrap items-center gap-3 text-sm leading-relaxed text-ink-secondary">
             <span className="inline-flex items-center gap-1">
               <Wifi className="h-3.5 w-3.5" style={{ color: 'var(--status-online-text)' }} aria-hidden="true" />
               {stats.online} online
@@ -119,7 +119,7 @@ export const ProvidersPage: React.FC<ProvidersPageProps> = ({
               }`}
             >
               {button.label}
-              <span className={`font-mono text-[10px] ${active ? 'text-ink-secondary' : 'text-ink-muted'}`}>
+              <span className={`font-mono text-[11px] ${active ? 'text-ink-secondary' : 'text-ink-muted'}`}>
                 {button.count}
               </span>
             </button>
@@ -156,7 +156,7 @@ export const ProvidersPage: React.FC<ProvidersPageProps> = ({
               ? 'Belum ada provider terdaftar'
               : 'Tidak ada provider yang cocok'}
           </h2>
-          <p className="mt-1 max-w-md text-xs text-ink-secondary">
+          <p className="mt-1 max-w-md text-sm leading-relaxed text-ink-secondary">
             {providers.length === 0
               ? 'Tambahkan provider OpenCode pertama untuk memantau status, API key, kuota, dan daftar model.'
               : 'Ubah kata kunci pencarian atau pilih filter status lain.'}

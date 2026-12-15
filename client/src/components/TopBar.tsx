@@ -1,6 +1,5 @@
 import React from 'react';
-import { Bell, CalendarRange, ChevronDown, Menu, Search, X } from 'lucide-react';
-import { ThemeToggle } from './ThemeToggle';
+import { Bell, CalendarRange, ChevronDown, FileJson, Menu, Search, X } from 'lucide-react';
 import type { OverviewRange } from '../types';
 
 interface TopBarProps {
@@ -13,6 +12,8 @@ interface TopBarProps {
   onOpenAlerts: () => void;
   serverOnline: boolean;
   serverLabel: string;
+  /** Label sumber konfigurasi, mis. "opencode.json · local first". */
+  configLabel?: string;
   onLogout?: () => void;
 }
 
@@ -32,6 +33,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenAlerts,
   serverOnline,
   serverLabel,
+  configLabel,
   onLogout
 }) => {
   return (
@@ -115,8 +117,6 @@ export const TopBar: React.FC<TopBarProps> = ({
             )}
           </button>
 
-          <ThemeToggle />
-
           <div
             className="hidden items-center gap-2 rounded-lg border border-line bg-canvas px-2.5 py-1.5 sm:inline-flex"
             title="Server monitor berjalan lokal di jaringan"
@@ -131,16 +131,28 @@ export const TopBar: React.FC<TopBarProps> = ({
                 }`}
               />
             </span>
-            <span className="font-mono text-[10px] font-medium uppercase tracking-wider text-ink-secondary">
+            <span className="font-mono text-[11px] font-medium uppercase tracking-wider text-ink-secondary">
               {serverLabel}
             </span>
           </div>
+
+          {configLabel && (
+            <div
+              className="hidden items-center gap-1.5 rounded-lg border border-line bg-canvas px-2.5 py-1.5 xl:inline-flex"
+              title="Sumber konfigurasi OpenCode yang dipantau"
+            >
+              <FileJson className="h-3.5 w-3.5 shrink-0 text-amber" aria-hidden="true" />
+              <span className="whitespace-nowrap font-mono text-[11px] font-medium text-ink-secondary">
+                {configLabel}
+              </span>
+            </div>
+          )}
 
           {onLogout && (
             <button
               type="button"
               onClick={onLogout}
-              className="hidden text-[11px] font-medium text-ink-muted transition hover:text-ink lg:inline"
+              className="hidden text-[13px] font-medium text-ink-muted transition hover:text-ink lg:inline"
             >
               Keluar
             </button>

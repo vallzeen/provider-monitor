@@ -58,7 +58,7 @@ export const DonutChart: React.FC<DonutChartProps> = ({ slices, total }) => {
           <span className="font-mono text-2xl font-semibold tracking-tight text-ink">
             {formatNumber(total)}
           </span>
-          <span className="text-[10px] font-medium uppercase tracking-wider text-ink-secondary">
+          <span className="text-[11px] font-medium uppercase tracking-wider text-ink-secondary">
             Total Model
           </span>
         </div>

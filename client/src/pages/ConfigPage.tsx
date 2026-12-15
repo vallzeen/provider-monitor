@@ -210,7 +210,7 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ onUnauthorized, onToast,
         <div>
           <p className="label-caps">Konfigurasi Global</p>
           <h1 className="mt-1 text-xl font-semibold tracking-tight text-ink">Config &amp; Sync</h1>
-          <p className="mt-1 text-xs text-ink-secondary">
+          <p className="mt-1 text-sm leading-relaxed text-ink-secondary">
             Edit dan sinkronkan <code className="font-mono">opencode.json</code>. Setiap penulisan membuat backup otomatis.
           </p>
         </div>
@@ -264,7 +264,7 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ onUnauthorized, onToast,
               <FileJson className="h-4 w-4 text-amber-500" aria-hidden="true" />
               <h2 className="text-sm font-semibold text-ink">Editor JSON</h2>
               {dirty && (
-                <span className="rounded-full bg-amber-soft px-2 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">
+                <span className="rounded-full bg-amber-soft px-2 py-0.5 text-[11px] font-medium text-amber-600 dark:text-amber-400">
                   belum disimpan
                 </span>
               )}
@@ -332,7 +332,7 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ onUnauthorized, onToast,
             )}
           </div>
 
-          <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-line bg-canvas px-4 py-2 text-[10px] text-ink-secondary">
+          <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-line bg-canvas px-4 py-2 text-[11px] text-ink-secondary">
             <span className="font-mono">
               {content.split('\n').length} baris · {formatBytes(new Blob([content]).size)}
             </span>
@@ -377,7 +377,7 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ onUnauthorized, onToast,
                 </dd>
               </div>
             </dl>
-            <p className="mt-3 flex items-start gap-1.5 text-[10px] leading-relaxed text-ink-muted">
+            <p className="mt-3 flex items-start gap-1.5 text-xs leading-relaxed text-ink-muted">
               <CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0 text-emerald-500" aria-hidden="true" />
               API key mentah tidak pernah ditulis ke opencode.json. Nilai rahasia memakai referensi <code className="font-mono">{'{env:VAR}'}</code>.
             </p>
@@ -389,7 +389,7 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ onUnauthorized, onToast,
                 <UploadCloud className="h-4 w-4 text-amber-500" aria-hidden="true" />
                 <h2 className="text-sm font-semibold text-ink">Riwayat Backup</h2>
               </div>
-              <span className="font-mono text-[10px] text-ink-secondary">{backups.length} file</span>
+              <span className="font-mono text-[11px] text-ink-secondary">{backups.length} file</span>
             </div>
             {backups.length === 0 ? (
               <p className="mt-3 rounded-lg border border-dashed border-line bg-canvas px-3 py-5 text-center text-[11px] text-ink-secondary">
@@ -403,10 +403,10 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ onUnauthorized, onToast,
                     className="flex items-center gap-2 rounded-lg border border-line px-2.5 py-2"
                   >
                     <div className="min-w-0 flex-1">
-                      <p className="truncate font-mono text-[10px] text-ink" title={backup.name}>
+                      <p className="truncate font-mono text-[11px] text-ink" title={backup.name}>
                         {backup.name}
                       </p>
-                      <p className="text-[10px] text-ink-secondary">
+                      <p className="font-mono text-[12px] text-meta">
                         {formatDateTime(backup.createdAt)} · {formatBytes(backup.size)}
                       </p>
                     </div>
@@ -416,7 +416,7 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ onUnauthorized, onToast,
                         setRestoreName(backup.name);
                         setPendingAction('restore');
                       }}
-                      className="shrink-0 rounded-md border border-line px-2 py-1 text-[10px] font-semibold text-ink-secondary transition hover:border-amber hover:text-ink"
+                      className="shrink-0 rounded-md border border-line px-2 py-1 text-[11px] font-semibold text-ink-secondary transition hover:border-amber hover:text-ink"
                     >
                       Pulihkan
                     </button>

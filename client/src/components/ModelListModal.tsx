@@ -78,7 +78,7 @@ export const ModelListModal: React.FC<ModelListModalProps> = ({
                 <p className="truncate text-xs font-semibold text-ink">
                   {model.name}
                   {model.disabled && (
-                    <span className="ml-2 rounded bg-subtle px-1.5 py-0.5 text-[10px] font-medium text-ink-secondary">
+                    <span className="ml-2 rounded bg-subtle px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary">
                       nonaktif
                     </span>
                   )}
@@ -87,7 +87,7 @@ export const ModelListModal: React.FC<ModelListModalProps> = ({
                   {model.id}
                 </p>
                 {model.detail && (
-                  <p className="mt-0.5 truncate text-[10px] text-ink-muted">{model.detail}</p>
+                  <p className="mt-0.5 truncate text-xs text-ink-muted">{model.detail}</p>
                 )}
               </div>
               <CopyButton value={model.id} title={`Salin ID ${model.id}`} />

@@ -40,6 +40,34 @@ export function formatRelative(iso?: string): string {
   return `${Math.floor(diff / 86_400_000)} hari lalu`;
 }
 
+/**
+ * Hitung mundur ke waktu reset kuota dalam bahasa Indonesia,
+ * mis. "2 jam lagi". Mengembalikan null bila tanggal kosong/tidak valid.
+ */
+export function formatResetLabel(iso?: string): string | null {
+  if (!iso) return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleString('id-ID', {
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit'
+  });
+}
+
+export function formatResetCountdown(iso?: string): string | null {
+  if (!iso) return null;
+  const target = new Date(iso).getTime();
+  if (!Number.isFinite(target)) return null;
+  const diff = target - Date.now();
+  if (diff <= 0) return 'segera';
+  if (diff < 60_000) return 'kurang dari 1 menit lagi';
+  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} menit lagi`;
+  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)} jam lagi`;
+  return `${Math.floor(diff / 86_400_000)} hari lagi`;
+}
+
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
   if (bytes < 1024) return `${bytes} B`;

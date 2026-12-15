@@ -1,14 +1,15 @@
 import React, { useState } from 'react';
 import {
   ArrowUpRight,
+  CircleMinus,
   Copy,
+  ExternalLink,
   KeyRound,
   Link2,
   Loader2,
   Pencil,
   Plug,
-  Trash2,
-  Wallet
+  Trash2
 } from 'lucide-react';
 import type {
   NormalizedProvider,
@@ -22,14 +23,13 @@ import {
   deleteProvider,
   normalizeStatus,
   revealProviderKey,
-  testProviderConnection,
-  updateProviderQuickMeta
+  testProviderConnection
 } from '../lib/api';
 import { formatLatency, providerStatus } from '../lib/format';
 import { StatusBadge } from './StatusBadge';
 import { CopyButton } from './CopyButton';
-import { Modal } from './Modal';
 import { ConfirmDialog } from './ConfirmDialog';
+import { ProviderQuotaSummary } from './ProviderQuotaSummary';
 
 interface ProviderCardProps {
   provider: NormalizedProvider;
@@ -40,17 +40,58 @@ interface ProviderCardProps {
   onMetaUpdated: () => Promise<void> | void;
   onUnauthorized: () => void;
   onToast: (title: string, variant: ToastVariant, description?: string) => void;
+  /** Aksi menghapus provider dari daftar kurasi (halaman Free Chinese Provider). */
+  onRemoveFromCollection?: (provider: NormalizedProvider) => Promise<void> | void;
+  /** Label tombol hapus dari kurasi, mis. "Hapus dari Kurasi". */
+  collectionLabel?: string;
 }
 
-function formatMoney(value?: number, currency?: string): string {
-  if (value === undefined || value === null || !Number.isFinite(value)) return '-';
-  const formatted = Number.isInteger(value)
-    ? value.toLocaleString('en-US')
-    : value.toLocaleString('en-US', { maximumFractionDigits: 2 });
-  const unit = currency?.trim();
-  if (!unit) return formatted;
-  if (unit === '$' || unit.toUpperCase() === 'USD') return `$${formatted}`;
-  return `${unit} ${formatted}`;
+function normalizeHttpUrl(raw?: string): string | null {
+  const trimmed = raw?.trim();
+  if (!trimmed) return null;
+  try {
+    const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    const parsed = new URL(candidate);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+  } catch {
+    // Abaikan URL tidak valid
+  }
+  return null;
+}
+
+function resolveProviderVisitUrl(provider: NormalizedProvider): string | null {
+  const metaWebsite =
+    typeof provider.meta?.websiteUrl === 'string' ? provider.meta.websiteUrl : undefined;
+  const configWebsite =
+    typeof provider.config?.websiteUrl === 'string' ? provider.config.websiteUrl : undefined;
+  const configDashboard =
+    typeof provider.config?.dashboardUrl === 'string' ? provider.config.dashboardUrl : undefined;
+
+  for (const candidate of [
+    metaWebsite,
+    configWebsite,
+    provider.dashboardUrl,
+    provider.meta?.dashboardUrl,
+    configDashboard
+  ]) {
+    const normalized = normalizeHttpUrl(candidate);
+    if (normalized) return normalized;
+  }
+
+  if (provider.baseURL) {
+    try {
+      const parsed = new URL(provider.baseURL.trim());
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        return parsed.origin;
+      }
+    } catch {
+      // Abaikan baseURL tidak valid
+    }
+  }
+
+  return null;
 }
 
 export const ProviderCard: React.FC<ProviderCardProps> = ({
@@ -61,31 +102,21 @@ export const ProviderCard: React.FC<ProviderCardProps> = ({
   onStatusUpdated,
   onMetaUpdated,
   onUnauthorized,
-  onToast
+  onToast,
+  onRemoveFromCollection,
+  collectionLabel
 }) => {
   const [testing, setTesting] = useState(false);
   const [revealing, setRevealing] = useState(false);
   const [revealedKey, setRevealedKey] = useState<string | null>(null);
-  const [creditOpen, setCreditOpen] = useState(false);
-  const [savingCredit, setSavingCredit] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
-
-  const [creditUsed, setCreditUsed] = useState(
-    provider.meta.creditUsed !== undefined ? String(provider.meta.creditUsed) : ''
-  );
-  const [creditLimit, setCreditLimit] = useState(
-    provider.meta.creditLimit !== undefined ? String(provider.meta.creditLimit) : ''
-  );
-  const [creditCurrency, setCreditCurrency] = useState(
-    provider.meta.creditCurrency ?? provider.meta.currency ?? ''
-  );
-  const [creditResetAt, setCreditResetAt] = useState(provider.meta.creditResetAt ?? '');
-  const [creditNote, setCreditNote] = useState(provider.meta.notes ?? '');
+  const [removing, setRemoving] = useState(false);
 
   const status = provider.status;
   const tone = providerStatus(status?.online, status?.errorMessage ?? status?.message);
   const activeModels = provider.models.filter((model) => !model.disabled).length;
+  const visitUrl = resolveProviderVisitUrl(provider);
 
   const handleTest = async () => {
     setTesting(true);
@@ -117,7 +148,8 @@ export const ProviderCard: React.FC<ProviderCardProps> = ({
             usedCredits: result.usedCredits,
             creditUnit: result.creditUnit,
             rateLimitRemaining: result.rateLimitRemaining,
-            quota: result.quota
+            quota: result.quota,
+            hasQuota: result.hasQuota
           };
       const normalized: NormalizedStatus | undefined = normalizeStatus(nextStatus, provider.id) ?? undefined;
       if (normalized) {
@@ -198,28 +230,13 @@ export const ProviderCard: React.FC<ProviderCardProps> = ({
     }
   };
 
-  const handleSaveCredit = async (event: React.FormEvent) => {
-    event.preventDefault();
-    setSavingCredit(true);
+  const handleRemoveFromCollection = async () => {
+    if (!onRemoveFromCollection) return;
+    setRemoving(true);
     try {
-      await updateProviderQuickMeta(provider, {
-        creditUsed: creditUsed.trim() === '' ? undefined : Number(creditUsed),
-        creditLimit: creditLimit.trim() === '' ? undefined : Number(creditLimit),
-        creditCurrency: creditCurrency.trim() || undefined,
-        creditResetAt: creditResetAt.trim() || undefined,
-        notes: creditNote.trim() || undefined
-      });
-      setCreditOpen(false);
-      onToast('Kuota manual disimpan', 'success', `Catatan kuota ${provider.name} diperbarui.`);
-      await onMetaUpdated();
-    } catch (error) {
-      if (error instanceof UnauthorizedError) {
-        onUnauthorized();
-        return;
-      }
-      onToast('Gagal menyimpan kuota', 'error', error instanceof Error ? error.message : undefined);
+      await onRemoveFromCollection(provider);
     } finally {
-      setSavingCredit(false);
+      setRemoving(false);
     }
   };
 
@@ -241,25 +258,6 @@ export const ProviderCard: React.FC<ProviderCardProps> = ({
     }
   };
 
-  const autoCredits = status?.credits;
-  const hasAutoCredit = autoCredits && autoCredits.source === 'auto';
-  const manualUsed = provider.meta.creditUsed;
-  const manualLimit = provider.meta.creditLimit;
-
-  const creditSummary = hasAutoCredit
-    ? autoCredits?.unlimited
-      ? 'Tanpa batas'
-      : `${formatMoney(autoCredits?.used, autoCredits?.currency ?? autoCredits?.unit)} / ${formatMoney(
-          autoCredits?.limit,
-          autoCredits?.currency ?? autoCredits?.unit
-        )}`
-    : manualUsed !== undefined || manualLimit !== undefined
-      ? `${formatMoney(manualUsed, provider.meta.creditCurrency ?? provider.meta.currency)} / ${formatMoney(
-          manualLimit,
-          provider.meta.creditCurrency ?? provider.meta.currency
-        )}`
-      : 'Belum diatur';
-
   return (
     <>
       <article className="card flex h-full flex-col p-4">
@@ -268,11 +266,48 @@ export const ProviderCard: React.FC<ProviderCardProps> = ({
             <h3 className="truncate text-sm font-semibold text-ink" title={provider.name}>
               {provider.name}
             </h3>
-            <p className="mt-0.5 truncate font-mono text-[11px] text-ink-secondary">
+            <p className="mt-0.5 truncate font-mono text-[13px] leading-relaxed text-ink-secondary">
               {provider.id}
             </p>
+            {collectionLabel && (
+              <span className="mt-1.5 inline-flex items-center rounded-full bg-amber-soft px-2 py-0.5 text-[11px] font-medium text-amber-500">
+                {collectionLabel}
+              </span>
+            )}
           </div>
           <div className="flex shrink-0 items-center gap-1">
+            {onRemoveFromCollection && (
+              <button
+                type="button"
+                onClick={handleRemoveFromCollection}
+                disabled={removing}
+                className="icon-btn hover:bg-amber-soft hover:text-amber-500 disabled:opacity-60"
+                title={collectionLabel ? `Hapus dari ${collectionLabel}` : 'Hapus dari kurasi'}
+                aria-label={
+                  collectionLabel
+                    ? `Hapus ${provider.name} dari ${collectionLabel}`
+                    : `Hapus ${provider.name} dari kurasi`
+                }
+              >
+                {removing ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <CircleMinus className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+              </button>
+            )}
+            {visitUrl && (
+              <a
+                href={visitUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="icon-btn"
+                title={`Kunjungi website ${provider.name} (${visitUrl})`}
+                aria-label={`Kunjungi website ${provider.name}`}
+              >
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+              </a>
+            )}
             <button
               type="button"
               onClick={() => onEdit(provider)}
@@ -296,16 +331,16 @@ export const ProviderCard: React.FC<ProviderCardProps> = ({
 
         <div className="mt-3 flex items-center justify-between gap-2">
           <StatusBadge label={tone.label} tone={tone.tone} />
-          <span className="font-mono text-[11px] text-ink-secondary">
+          <span className="font-mono text-[13px] text-ink-secondary">
             {tone.tone === 'online' ? formatLatency(status?.latencyMs) : '-'}
           </span>
         </div>
 
         <div className="mt-3 space-y-2 border-t border-line pt-3">
-          <div className="flex items-center gap-2">
-            <Link2 className="h-3.5 w-3.5 shrink-0 text-ink-muted" aria-hidden="true" />
+          <div className="flex items-start gap-2">
+            <Link2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ink-muted" aria-hidden="true" />
             <span
-              className="min-w-0 flex-1 truncate font-mono text-[11px] text-ink-secondary"
+              className="min-w-0 flex-1 break-all font-mono text-[13px] leading-relaxed text-ink-secondary"
               title={provider.baseURL ?? 'Base URL belum diatur'}
             >
               {provider.baseURL || 'Base URL belum diatur'}
@@ -315,7 +350,7 @@ export const ProviderCard: React.FC<ProviderCardProps> = ({
               type="button"
               onClick={handleTest}
               disabled={testing}
-              className="inline-flex shrink-0 items-center gap-1 rounded-md border border-line px-2 py-1 text-[11px] font-medium text-ink-secondary transition hover:border-amber hover:text-ink disabled:opacity-60"
+              className="inline-flex shrink-0 items-center gap-1 rounded-md border border-line px-2 py-1 text-[12px] font-semibold text-ink-secondary transition hover:border-amber hover:text-ink disabled:opacity-60"
               title="Uji koneksi provider"
             >
               {testing ? (
@@ -329,17 +364,17 @@ export const ProviderCard: React.FC<ProviderCardProps> = ({
 
           <div className="flex items-center gap-2">
             <KeyRound className="h-3.5 w-3.5 shrink-0 text-ink-muted" aria-hidden="true" />
-            <span className="badge-env min-w-0 truncate rounded px-1.5 py-0.5 font-mono text-[10px] font-medium">
+            <span className="badge-env min-w-0 truncate rounded px-1.5 py-0.5 font-mono text-[11px] font-medium">
               {provider.envVarName || (provider.hasApiKey ? 'API Key tersimpan' : 'Belum ada API key')}
             </span>
-            <span className="min-w-0 flex-1 truncate font-mono text-[10px] text-ink-muted">
+            <span className="min-w-0 flex-1 break-all font-mono text-[12px] leading-relaxed text-ink-secondary">
               {revealedKey ?? provider.maskedApiKey ?? '••••••••'}
             </span>
             <button
               type="button"
               onClick={handleToggleReveal}
               disabled={revealing || !provider.hasApiKey}
-              className="shrink-0 text-[10px] font-medium text-ink-secondary transition hover:text-ink disabled:opacity-50"
+              className="shrink-0 text-[11px] font-semibold text-ink-secondary transition hover:text-ink disabled:opacity-50"
             >
               {revealedKey ? 'Hide' : 'Show'}
             </button>
@@ -355,23 +390,11 @@ export const ProviderCard: React.FC<ProviderCardProps> = ({
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
-            <Wallet className="h-3.5 w-3.5 shrink-0 text-ink-muted" aria-hidden="true" />
-            <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-ink-secondary">
-              {creditSummary}
-            </span>
-            <button
-              type="button"
-              onClick={() => setCreditOpen(true)}
-              className="shrink-0 rounded-md border border-line px-2 py-1 text-[10px] font-medium text-ink-secondary transition hover:border-amber hover:text-ink"
-            >
-              Atur Manual
-            </button>
-          </div>
+          <ProviderQuotaSummary status={status} />
         </div>
 
         <div className="mt-auto flex items-center justify-between gap-2 pt-3">
-          <span className="text-[11px] text-ink-secondary">
+          <span className="text-[13px] text-ink-secondary">
             Model:{' '}
             <strong className="font-mono text-ink">{activeModels}</strong> aktif /{' '}
             <span className="font-mono">{provider.models.length}</span> total
@@ -379,97 +402,13 @@ export const ProviderCard: React.FC<ProviderCardProps> = ({
           <button
             type="button"
             onClick={() => onOpenModels(provider)}
-            className="inline-flex items-center gap-1 text-[11px] font-semibold text-ink-secondary transition hover:text-amber-500"
+            className="inline-flex items-center gap-1 text-[13px] font-semibold text-ink-secondary transition hover:text-amber-500"
           >
             Lihat Model
             <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
         </div>
       </article>
-
-      <Modal
-        open={creditOpen}
-        title="Atur Kuota Manual"
-        subtitle={provider.name}
-        onClose={() => setCreditOpen(false)}
-        size="md"
-        footer={
-          <>
-            <button
-              type="button"
-              onClick={() => setCreditOpen(false)}
-              className="btn-secondary rounded-lg px-3 py-1.5 text-xs font-semibold"
-            >
-              Batal
-            </button>
-            <button
-              type="submit"
-              form={`credit-form-${provider.id}`}
-              disabled={savingCredit}
-              className="btn-primary inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold disabled:opacity-60"
-            >
-              {savingCredit && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
-              Simpan
-            </button>
-          </>
-        }
-      >
-        <form id={`credit-form-${provider.id}`} onSubmit={handleSaveCredit} className="grid grid-cols-2 gap-3">
-          <label className="block">
-            <span className="label-caps">Terpakai</span>
-            <input
-              type="number"
-              step="any"
-              min="0"
-              value={creditUsed}
-              onChange={(event) => setCreditUsed(event.target.value)}
-              className="field mt-1.5"
-              placeholder="0"
-            />
-          </label>
-          <label className="block">
-            <span className="label-caps">Limit</span>
-            <input
-              type="number"
-              step="any"
-              min="0"
-              value={creditLimit}
-              onChange={(event) => setCreditLimit(event.target.value)}
-              className="field mt-1.5"
-              placeholder="0"
-            />
-          </label>
-          <label className="block">
-            <span className="label-caps">Mata uang / unit</span>
-            <input
-              type="text"
-              value={creditCurrency}
-              onChange={(event) => setCreditCurrency(event.target.value)}
-              className="field mt-1.5"
-              placeholder="USD"
-            />
-          </label>
-          <label className="block">
-            <span className="label-caps">Reset berikutnya</span>
-            <input
-              type="date"
-              value={creditResetAt ? creditResetAt.slice(0, 10) : ''}
-              onChange={(event) => setCreditResetAt(event.target.value)}
-              className="field mt-1.5"
-            />
-          </label>
-          <label className="col-span-2 block">
-            <span className="label-caps">Catatan</span>
-            <textarea
-              value={creditNote}
-              onChange={(event) => setCreditNote(event.target.value)}
-              rows={2}
-              className="field mt-1.5 resize-y"
-              placeholder="Catatan kuota atau langganan manual"
-            />
-          </label>
-        </form>
-      </Modal>
 
       <ConfirmDialog
         open={deleteOpen}
