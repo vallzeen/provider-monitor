@@ -59,6 +59,8 @@ Server default berjalan di `http://127.0.0.1:4090`.
 | `OPENCODE_CONFIG_DIR` | `~/.config/opencode` | Lokasi `opencode.json` dan `.env` provider |
 | `DEPLOY_MODE` | `local` | Set `vps` untuk mengaktifkan autentikasi sesi & proteksi SSRF |
 | `DASHBOARD_PASSWORD` | - | Password login dashboard saat `DEPLOY_MODE=vps` |
+| `GEMINI_OAUTH_CLIENT_ID` | - | Client ID OAuth Google; wajib untuk login dan refresh token Gemini |
+| `GEMINI_OAUTH_CLIENT_SECRET` | - | Client secret OAuth Google; wajib untuk login dan refresh token Gemini |
 
 ## Data Runtime
 

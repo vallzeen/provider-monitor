@@ -71,12 +71,27 @@ describe('Antigravity CLI quota', () => {
   });
 });
 
+const OAUTH_ENV_NAMES = [
+  'ANTIGRAVITY_OAUTH_CLIENT_ID',
+  'ANTIGRAVITY_OAUTH_CLIENT_SECRET',
+  'GEMINI_OAUTH_CLIENT_ID',
+  'GEMINI_OAUTH_CLIENT_SECRET'
+] as const;
+const originalOAuthEnv = OAUTH_ENV_NAMES.map((name) => [name, process.env[name]] as const);
+
 beforeEach(async () => {
+  for (const name of OAUTH_ENV_NAMES) delete process.env[name];
+  process.env.GEMINI_OAUTH_CLIENT_ID = 'test-client-id';
+  process.env.GEMINI_OAUTH_CLIENT_SECRET = 'test-client-secret';
   clearGeminiStatusCache();
   await rm(process.env.GEMINI_ACCOUNTS_PATH!, { force: true });
 });
 
 after(async () => {
+  for (const [name, value] of originalOAuthEnv) {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  }
   if (originalStorePath === undefined) delete process.env.GEMINI_ACCOUNTS_PATH;
   else process.env.GEMINI_ACCOUNTS_PATH = originalStorePath;
   await rm(tempDir, { recursive: true, force: true });
@@ -103,7 +118,24 @@ describe('accountStore', () => {
 });
 
 describe('geminiProbe', () => {
-  it('auto-refresh token memakai fallback OAuth client Antigravity dan menyimpan ke store', async () => {
+  it('memberi error jelas saat kredensial OAuth belum diisi di environment', async () => {
+    delete process.env.GEMINI_OAUTH_CLIENT_ID;
+    delete process.env.GEMINI_OAUTH_CLIENT_SECRET;
+    let fetchCalled = false;
+    await assert.rejects(
+      ensureFreshGeminiToken(
+        { id: 'acc-no-env', label: 'Tanpa Env', source: 'google-oauth', accessToken: '', refreshToken: 'refresh' },
+        async () => {
+          fetchCalled = true;
+          return jsonResponse({});
+        }
+      ),
+      /GEMINI_OAUTH_CLIENT_ID dan GEMINI_OAUTH_CLIENT_SECRET/
+    );
+    assert.equal(fetchCalled, false);
+  });
+
+  it('auto-refresh token memakai OAuth client dari environment dan menyimpan ke store', async () => {
     const account = await upsertGeminiAccount({
       id: 'acc-refresh',
       label: 'Akun Refresh',
@@ -124,7 +156,7 @@ describe('geminiProbe', () => {
     assert.equal(refreshed.accessToken, 'ya29.fresh-token');
     assert.ok((refreshed.expiryDate ?? 0) > Date.now() + 3_000_000);
     assert.match(tokenRequestBody, /grant_type=refresh_token/);
-    assert.match(tokenRequestBody, /client_id=REMOVED-OAUTH-CLIENT-ID-/);
+    assert.match(tokenRequestBody, /client_id=test-client-id/);
 
     const persisted = await getGeminiAccountById('acc-refresh');
     assert.equal(persisted?.accessToken, 'ya29.fresh-token');

@@ -109,11 +109,6 @@ function resolveAntigravityUserAgent(): string {
 export const ANTIGRAVITY_USER_AGENT = resolveAntigravityUserAgent();
 export const ANTIGRAVITY_API_CLIENT_HEADER = 'google-api-nodejs-client/9.15.1';
 
-// Fallback kredensial OAuth client Antigravity (dapat dioverride melalui env atau kredensial per akun)
-const DEFAULT_ANTIGRAVITY_CLIENT_ID =
-  'REMOVED-OAUTH-CLIENT-ID';
-const DEFAULT_ANTIGRAVITY_CLIENT_SECRET_PARTS = ['REMOVED', 'REMOVED-OAUTH-CLIENT-SECRET'];
-
 function buildAntigravityHeaders(accessToken: string): Record<string, string> {
   return {
     Authorization: `Bearer ${accessToken}`,
@@ -228,13 +223,20 @@ export function resolveOAuthClientCredentials(
   const clientId =
     account?.clientId?.trim() ||
     process.env.ANTIGRAVITY_OAUTH_CLIENT_ID?.trim() ||
-    process.env.GEMINI_OAUTH_CLIENT_ID?.trim() ||
-    DEFAULT_ANTIGRAVITY_CLIENT_ID;
+    process.env.GEMINI_OAUTH_CLIENT_ID?.trim();
   const clientSecret =
     account?.clientSecret?.trim() ||
     process.env.ANTIGRAVITY_OAUTH_CLIENT_SECRET?.trim() ||
-    process.env.GEMINI_OAUTH_CLIENT_SECRET?.trim() ||
-    DEFAULT_ANTIGRAVITY_CLIENT_SECRET_PARTS.join('-');
+    process.env.GEMINI_OAUTH_CLIENT_SECRET?.trim();
+  if (!clientId || !clientSecret) {
+    const missing = [
+      ...(clientId ? [] : ['GEMINI_OAUTH_CLIENT_ID']),
+      ...(clientSecret ? [] : ['GEMINI_OAUTH_CLIENT_SECRET'])
+    ];
+    throw new Error(
+      `Kredensial OAuth Google belum dikonfigurasi. Isi ${missing.join(' dan ')} di file .env, lalu restart server.`
+    );
+  }
   return { clientId, clientSecret };
 }
 

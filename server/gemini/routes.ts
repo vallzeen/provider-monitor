@@ -557,6 +557,16 @@ export async function registerGeminiRoutes(
       return reply.code(400).send({ error: 'Payload start OAuth tidak valid.' });
     }
 
+    let clientId: string;
+    try {
+      ({ clientId } = resolveOAuthClientCredentials());
+    } catch (error) {
+      request.log.error({ err: error }, 'Login OAuth Google tidak dapat dimulai.');
+      return reply.code(500).send({
+        error: error instanceof Error ? error.message : 'Kredensial OAuth Google belum dikonfigurasi.'
+      });
+    }
+
     cleanupExpiredSessions();
 
     let port = configuredPort || DEFAULT_OAUTH_CALLBACK_PORT;
@@ -571,7 +581,6 @@ export async function registerGeminiRoutes(
 
     const state = randomBytes(24).toString('hex');
     const redirectUri = `http://localhost:${port}${OAUTH_CALLBACK_PATH}`;
-    const { clientId } = resolveOAuthClientCredentials();
 
     oauthSessions.set(state, {
       state,
