@@ -31,6 +31,7 @@ import {
   type FetchLike
 } from './geminiProbe.js';
 import { registerGeminiRoutes } from './routes.js';
+import { parseAgyUsage } from './agyUsage.js';
 
 const tempDir = await mkdtemp(path.join(os.tmpdir(), 'gemini-oauth-test-'));
 const originalStorePath = process.env.GEMINI_ACCOUNTS_PATH;
@@ -41,6 +42,34 @@ const jsonResponse = (body: unknown, status = 200) =>
     status,
     headers: { 'content-type': 'application/json' }
   });
+
+describe('Antigravity CLI quota', () => {
+  it('reads the official usage envelope and keeps separate Gemini pools separate', () => {
+    const reset = '2026-12-20T10:00:00Z';
+    const groups = parseAgyUsage({ command: { name: 'usage', data: { groups: [
+      { name: 'Gemini Models', buckets: [
+        { id: 'gemini-weekly', remaining_fraction: 0, reset_time: reset },
+        { id: 'gemini-5h', remaining_fraction: 0.96 },
+        { id: 'gemini-weekly', remaining_fraction: 0, disabled: true }
+      ] },
+      { name: 'Gemini 4 Argon', buckets: [{ id: 'argon-weekly', remaining_fraction: 0.74 }] },
+      { name: 'Claude and GPT', buckets: [{ id: '3p-weekly', remaining_fraction: 1 }] }
+    ] } } });
+    assert.equal(groups.length, 2);
+    assert.deepEqual(groups[0].weekly, { remainingFraction: 0, remainingPercent: 0, resetTime: reset });
+    assert.equal(groups[0].fiveHour?.remainingPercent, 96);
+    assert.equal(groups[1].weekly?.remainingPercent, 74);
+    assert.equal(groups[1].fiveHour, undefined);
+  });
+
+  it('leaves remaining-amount quotas and unavailable percentages unset', () => {
+    const groups = parseAgyUsage({ groups: [{ name: 'Gemini Models', buckets: [
+      { id: 'gemini-weekly', remaining_fraction: null, remaining_amount: 100 },
+      { id: 'gemini-5h', remaining_fraction: 1.1 }
+    ] }] });
+    assert.deepEqual(groups, []);
+  });
+});
 
 beforeEach(async () => {
   clearGeminiStatusCache();
@@ -140,7 +169,8 @@ describe('geminiProbe', () => {
             {
               modelId: 'gemini-3.1-pro',
               remainingFraction: 0.93,
-              resetTime: new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString()
+              windowType: 'QUOTA_WINDOW_WEEKLY',
+              resetTime: new Date(Date.now() + 30 * 60 * 1000).toISOString()
             }
           ]
         });
@@ -157,7 +187,18 @@ describe('geminiProbe', () => {
       }
       if (url === GEMINI_DAILY_RETRIEVE_QUOTA_SUMMARY_URL) {
         return jsonResponse({
-          groups: [
+          quotaGroups: [
+            {
+              groupId: '1p',
+              quotaBuckets: [{ period: 'P1W', remainingPercent: 74, resetAt: '2026-12-14T15:57:29Z' }]
+            },
+            {
+              displayName: 'Gemini Models',
+              buckets: [
+                { bucketId: '1p-weekly' },
+                { bucketId: '1p-5h', remainingFraction: 0.54 }
+              ]
+            },
             {
               displayName: 'Claude and GPT models',
               buckets: [
@@ -193,7 +234,8 @@ describe('geminiProbe', () => {
     assert.equal(first.quotaSummary?.claudeGpt?.weekly?.remainingPercent, 18);
     assert.equal(first.quotaSummary?.claudeGpt?.fiveHour?.remainingPercent, 100);
     assert.equal(first.quotaSummary?.gemini?.fiveHour?.remainingPercent, 54);
-    assert.equal(first.quotaSummary?.gemini?.weekly?.remainingPercent, 93);
+    assert.equal(first.quotaSummary?.gemini?.weekly?.remainingPercent, 74);
+    assert.equal(first.quotaSummary?.gemini?.weekly?.resetTime, '2026-12-14T15:57:29Z');
     const modelKeys = (first.availableModels ?? []).map((m) => m.key);
     assert.ok(modelKeys.includes('gemini-4-neon'));
     assert.ok(modelKeys.includes('gemini-4-carbon'));

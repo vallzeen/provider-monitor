@@ -21,7 +21,7 @@ import {
 } from './lib/api';
 import { formatRelative } from './lib/format';
 import { LoginModal } from './components/LoginModal';
-import { Sidebar } from './components/Sidebar';
+import { NAV_ITEMS, Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { ToastContainer } from './components/ToastContainer';
 import { ProviderFormModal } from './components/ProviderFormModal';
@@ -389,6 +389,9 @@ export function App() {
             providers={providers}
             loading={providersLoading}
             searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            refreshing={refreshing}
+            onRefresh={handleRefreshAll}
             filterMode={filterMode}
             onFilterChange={setFilterMode}
             onAdd={handleOpenCreate}
@@ -407,6 +410,9 @@ export function App() {
             providers={providers}
             loading={providersLoading}
             searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            refreshing={refreshing}
+            onRefresh={handleRefreshAll}
             onEdit={handleOpenEdit}
             onDeleted={handleProviderDeleted}
             onOpenModels={setModelProvider}
@@ -456,6 +462,7 @@ export function App() {
             loading={overviewLoading}
             refreshing={refreshing}
             onRefreshAll={handleRefreshAll}
+            onOpenConfig={() => setPage('config')}
             onAddProvider={handleAddProviderFromOverview}
             onOpenLogs={() => {
               setLogsInitialStatus('all');
@@ -485,9 +492,10 @@ export function App() {
         />
 
         <div
-          className={`app-content md:pl-[260px] ${sidebarCollapsed ? 'md:!pl-[72px]' : ''}`}
+          className={`app-content ${sidebarCollapsed ? 'md:pl-[72px]' : 'md:pl-[224px]'}`}
         >
           <TopBar
+            pageLabel={NAV_ITEMS.find((item) => item.id === page)?.label ?? 'Overview'}
             onOpenMenu={() => setSidebarOpen(true)}
             searchQuery={searchQuery}
             onSearchChange={setSearchQuery}
@@ -503,7 +511,7 @@ export function App() {
             configLabel="opencode.json · local first"
           />
 
-          <main className="mx-auto max-w-[1440px] px-4 py-5 sm:px-6 lg:px-8">
+          <main className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:px-7">
             <div key={page} className="tab-content-enter">
               {renderPage()}
             </div>

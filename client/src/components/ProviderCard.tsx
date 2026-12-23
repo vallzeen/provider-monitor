@@ -31,7 +31,7 @@ import { CopyButton } from './CopyButton';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ProviderQuotaSummary } from './ProviderQuotaSummary';
 
-interface ProviderCardProps {
+export interface ProviderCardProps {
   provider: NormalizedProvider;
   onEdit: (provider: NormalizedProvider) => void;
   onDeleted: (id: string) => void;

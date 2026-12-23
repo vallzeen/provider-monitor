@@ -951,6 +951,7 @@ async function getJson(
     const response = await fetchImpl(url, {
       method: 'GET',
       headers,
+      redirect: 'manual',
       signal: AbortSignal.timeout(timeoutMs)
     });
     const isJson = response.headers.get('content-type')?.includes('json') ?? false;
@@ -1003,7 +1004,6 @@ export async function probeBilling(
         return {
           hardLimitUsd,
           totalCredits: hardLimitUsd,
-          remainingCredits: hardLimitUsd,
           creditUnit: 'USD'
         };
       }
@@ -1041,7 +1041,7 @@ export async function probeBilling(
             ? Math.max(0, roundUsd(totalGranted - totalUsed))
             : undefined;
       const totalCredits =
-        totalGranted !== undefined ? roundUsd(totalGranted) : remainingCredits;
+        totalGranted !== undefined ? roundUsd(totalGranted) : undefined;
       const usedCredits =
         totalUsed !== undefined
           ? roundUsd(totalUsed)
@@ -1063,7 +1063,7 @@ export async function probeBilling(
 
   // 2. One-API / New-API Relay Billing: /api/user/self (data.quota / 500000)
   const relaySelf = await getJson(`${origin}/api/user/self`, headers, fetchImpl, timeoutMs);
-  if (isRecord(relaySelf) && isRecord(relaySelf.data)) {
+  if (isRecord(relaySelf) && relaySelf.success !== false && isRecord(relaySelf.data)) {
     const rawQuota = toNumber(relaySelf.data.quota);
     if (rawQuota !== undefined) {
       const remainingCredits = roundUsd(rawQuota / ONE_API_QUOTA_DIVISOR);
@@ -1071,7 +1071,7 @@ export async function probeBilling(
       const usedCredits =
         rawUsedQuota !== undefined ? roundUsd(rawUsedQuota / ONE_API_QUOTA_DIVISOR) : undefined;
       const totalCredits =
-        usedCredits !== undefined ? roundUsd(remainingCredits + usedCredits) : remainingCredits;
+        usedCredits !== undefined ? roundUsd(remainingCredits + usedCredits) : undefined;
 
       return {
         hardLimitUsd: totalCredits,
@@ -1104,7 +1104,7 @@ export async function resolveAutoQuota(
     ? await probeBilling(baseURL, headers, fetchImpl, timeoutMs)
     : undefined;
 
-  if (billing) {
+  if (billing?.remainingCredits !== undefined) {
     return {
       quotaSource: 'billing-api',
       hasQuota: true,
@@ -1133,16 +1133,16 @@ export async function resolveAutoQuota(
     : undefined;
 
   const remainingCredits = apiQuota?.remainingCredits ?? headerInspection.remainingCredits;
-  const totalCredits = apiQuota?.totalCredits;
-  const usedCredits = apiQuota?.usedCredits;
-  const creditUnit = apiQuota?.creditUnit ?? headerInspection.creditUnit;
+  const totalCredits = apiQuota?.totalCredits ?? (remainingCredits === undefined ? billing?.totalCredits : undefined);
+  const usedCredits = apiQuota?.usedCredits ?? (remainingCredits === undefined ? billing?.usedCredits : undefined);
+  const creditUnit = apiQuota?.creditUnit ?? headerInspection.creditUnit ?? (remainingCredits === undefined ? billing?.creditUnit : undefined);
   const mergedQuota =
     apiQuota?.quota || rateLimit ? { ...rateLimit, ...apiQuota?.quota } : undefined;
-  const hasCreditValue = apiQuota !== undefined || headerInspection.remainingCredits !== undefined;
+  const hasCreditValue = remainingCredits !== undefined || totalCredits !== undefined || usedCredits !== undefined;
 
-  if (hasCreditValue || rateLimit) {
+  if (hasCreditValue || mergedQuota) {
     return {
-      quotaSource: hasCreditValue ? 'billing-api' : 'rate-limit-header',
+      quotaSource: hasCreditValue || apiQuota?.quota ? 'billing-api' : 'rate-limit-header',
       hasQuota: true,
       ...(remainingCredits !== undefined ? { remainingCredits } : {}),
       ...(totalCredits !== undefined ? { totalCredits } : {}),
@@ -1238,14 +1238,14 @@ export async function probeProvider(
     latencyMs,
     httpStatus: response.status
   };
-  // Billing hanya dicek jika key valid, agar provider mati/ditolak tidak memicu request tambahan.
+  // Sebagian relay tidak menyediakan /models, namun masih memiliki endpoint saldo yang bisa dibaca.
   const autoQuota = await resolveAutoQuota(
     baseURL,
     headers,
     response.headers,
     fetchImpl,
     Math.min(timeoutMs, QUOTA_PROBE_TIMEOUT_MS),
-    response.ok
+    response.ok || response.status === 404 || response.status === 405
   );
 
   return { ...base, ...autoQuota };

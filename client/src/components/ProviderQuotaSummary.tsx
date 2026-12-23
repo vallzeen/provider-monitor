@@ -14,6 +14,7 @@ import type { NormalizedStatus } from '../types';
 interface ProviderQuotaSummaryProps {
   status?: NormalizedStatus | null;
   className?: string;
+  compact?: boolean;
 }
 
 interface QuotaRow {
@@ -61,7 +62,7 @@ function buildRows(status?: NormalizedStatus | null): QuotaRow[] {
   const remainingCredits = status.remainingCredits ?? quota?.remainingUsd;
   const totalCredits = status.totalCredits ?? quota?.hardLimitUsd;
   const usedCredits = status.usedCredits ?? quota?.usedUsd;
-  const unit = status.creditUnit ?? 'USD';
+  const unit = status.creditUnit ?? (remainingCredits !== undefined && quota?.remainingUsd === remainingCredits ? 'USD' : undefined);
 
   let saldoRemaining = remainingCredits;
   if (
@@ -84,6 +85,8 @@ function buildRows(status?: NormalizedStatus | null): QuotaRow[] {
       remainingPercent: percent,
       detail: totalCredits !== undefined ? 'sisa / batas' : undefined
     });
+  } else if (totalCredits !== undefined) {
+    rows.push({ key: 'credit-limit', label: 'Batas kredit', value: formatMoney(totalCredits, unit) });
   }
 
   const remainingTokens = quota?.remainingTokens;
@@ -129,13 +132,25 @@ function buildRows(status?: NormalizedStatus | null): QuotaRow[] {
 
 export const ProviderQuotaSummary: React.FC<ProviderQuotaSummaryProps> = ({
   status,
-  className
+  className,
+  compact = false
 }) => {
   // `hasQuota === false` berarti backend sudah memastikan tidak ada data kuota
   // dari metode apa pun — baris kuota harus hilang, bukan menampilkan placeholder.
-  if (status?.hasQuota === false) return null;
-
-  const rows = buildRows(status);
+  const rows = status?.hasQuota === false ? [] : buildRows(status);
+  if (compact) {
+    if (!rows.length) return <span className="whitespace-nowrap text-xs text-ink-muted">Belum dilaporkan</span>;
+    return (
+      <dl className="space-y-1 text-xs">
+        {rows.map((row) => (
+          <div key={row.key} className="flex flex-wrap gap-x-2">
+            <dt className="text-ink-muted">{row.label}</dt>
+            <dd className="font-mono text-ink">{row.value}</dd>
+          </div>
+        ))}
+      </dl>
+    );
+  }
   if (rows.length === 0) return null;
 
   return (

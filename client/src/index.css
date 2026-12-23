@@ -2,72 +2,67 @@
 @tailwind components;
 @tailwind utilities;
 
-/*
- * Sistem token warna "Executive Amber":
- * - Light: kanvas netral #F7F7F8, kartu putih, aksen amber.
- * - Dark: kanvas #0D0E12, kartu #16181E, aksen amber.
- * - Sidebar selalu gelap (#141518) di kedua tema.
- */
+/* Token warna Signal Console untuk tema terang dan gelap. */
 :root,
 [data-theme='light'] {
   color-scheme: light;
 
   /* Kanvas dan permukaan */
-  --bg-canvas: #eef0f3;
-  --bg-canvas-rgb: 238 240 243;
+  --bg-canvas: #f5f6fa;
+  --bg-canvas-rgb: 245 246 250;
   --bg-surface: #ffffff;
   --bg-surface-rgb: 255 255 255;
-  --bg-subtle: #e5e8ed;
-  --bg-subtle-rgb: 229 232 237;
-  --bg-footer: #f4f5f7;
-  --bg-footer-rgb: 244 245 247;
+  --bg-subtle: #f0f2f8;
+  --bg-subtle-rgb: 240 242 248;
+  --bg-footer: #f0f2f8;
+  --bg-footer-rgb: 240 242 248;
 
   /* Garis — ditegaskan agar batas setiap box jelas di atas kanvas terang */
-  --border-default: #64748b;
-  --border-default-rgb: 100 116 139;
-  --border-hover: #334155;
-  --border-hover-rgb: 51 65 85;
+  --border-default: #7b8aa3;
+  --border-default-rgb: 123 138 163;
+  --border-hover: #596885;
+  --border-hover-rgb: 89 104 133;
 
   /* Tombol utama */
-  --btn-primary-bg: #141518;
-  --btn-primary-bg-rgb: 20 21 24;
-  --btn-primary-hover: #23252a;
-  --btn-primary-hover-rgb: 35 37 42;
+  --btn-primary-bg: #5045d6;
+  --btn-primary-bg-rgb: 80 69 214;
+  --btn-primary-hover: #3527a9;
+  --btn-primary-hover-rgb: 53 39 169;
   --btn-primary-text: #ffffff;
   --btn-primary-text-rgb: 255 255 255;
 
   /* Tombol sekunder */
-  --btn-secondary-bg: #f3f4f6;
-  --btn-secondary-bg-rgb: 243 244 246;
-  --btn-secondary-hover: #e5e7eb;
-  --btn-secondary-hover-rgb: 229 231 235;
-  --btn-secondary-border: #e5e7eb;
-  --btn-secondary-border-rgb: 229 231 235;
-  --btn-secondary-text: #1e293b;
-  --btn-secondary-text-rgb: 30 41 59;
+  --btn-secondary-bg: #f5f6fa;
+  --btn-secondary-bg-rgb: 245 246 250;
+  --btn-secondary-hover: #eeecff;
+  --btn-secondary-hover-rgb: 238 236 255;
+  --btn-secondary-border: #7b8aa3;
+  --btn-secondary-border-rgb: 123 138 163;
+  --btn-secondary-text: #34405c;
+  --btn-secondary-text-rgb: 52 64 92;
 
   /* Tipografi — hitam pekat di atas putih agar tidak menyaru dengan latar */
-  --text-primary: #000000;
-  --text-primary-rgb: 0 0 0;
-  --text-secondary: #0f172a;
-  --text-secondary-rgb: 15 23 42;
-  --text-muted: #1e293b;
-  --text-muted-rgb: 30 41 59;
+  --text-primary: #10172d;
+  --text-primary-rgb: 16 23 45;
+  --text-secondary: #34405c;
+  --text-secondary-rgb: 52 64 92;
+  --text-muted: #46536e;
+  --text-muted-rgb: 70 83 110;
   /* Metadata: timestamp, jadwal reset, hitung mundur */
-  --text-meta: #334155;
-  --text-meta-rgb: 51 65 85;
+  --text-meta: #46536e;
+  --text-meta-rgb: 70 83 110;
 
   /* Sidebar (selalu gelap) */
-  --sidebar-bg: #141518;
-  --sidebar-bg-rgb: 20 21 24;
-  --sidebar-active: #23252a;
-  --sidebar-active-rgb: 35 37 42;
-  --sidebar-widget: #1e2026;
-  --sidebar-widget-rgb: 30 32 38;
-  --sidebar-text: #b4c0d2;
-  --sidebar-text-rgb: 180 192 210;
-  --sidebar-text-active: #ffffff;
-  --sidebar-text-active-rgb: 255 255 255;
+  --sidebar-bg: #131932;
+  --sidebar-bg-rgb: 19 25 50;
+  --sidebar-active: #292b57;
+  --sidebar-active-rgb: 41 43 87;
+  --sidebar-widget: #292b57;
+  --sidebar-widget-rgb: 41 43 87;
+  --sidebar-text: #cbd5f0;
+  --sidebar-text-rgb: 203 213 240;
+  --sidebar-text-active: #eef0fe;
+  --sidebar-text-active-rgb: 238 240 254;
 
   /* Aksen amber */
   --accent-amber: #f59e0b;
@@ -125,7 +120,7 @@
 
   --accent-100: 146 64 14;
   --accent-200: 180 83 9;
-  --accent-300: 217 119 6;
+  --accent-300: 146 64 14;
   --accent-400: 245 158 11;
   --accent-500: 146 64 14;
   --accent-950: 255 251 235;
@@ -149,62 +144,68 @@
   --warn-300: 180 83 9;
   --warn-400: 146 64 14;
   --warn-500: 146 64 14;
+
+  --brand: #4437c5;
+  --brand-rgb: 68 55 197;
+
+  --brand-soft: #eeecff;
+  --brand-soft-rgb: 238 236 255;
 }
 
 .dark,
 [data-theme='dark'] {
   color-scheme: dark;
 
-  --bg-canvas: #0d0e12;
-  --bg-canvas-rgb: 13 14 18;
-  --bg-surface: #16181e;
-  --bg-surface-rgb: 22 24 30;
-  --bg-subtle: #11131a;
-  --bg-subtle-rgb: 17 19 26;
-  --bg-footer: #12141a;
-  --bg-footer-rgb: 18 20 26;
+  --bg-canvas: #11162a;
+  --bg-canvas-rgb: 17 22 42;
+  --bg-surface: #192139;
+  --bg-surface-rgb: 25 33 57;
+  --bg-subtle: #242e4b;
+  --bg-subtle-rgb: 36 46 75;
+  --bg-footer: #11162a;
+  --bg-footer-rgb: 17 22 42;
 
-  --border-default: #3a3f4d;
-  --border-default-rgb: 58 63 77;
-  --border-hover: #555b6d;
-  --border-hover-rgb: 85 91 109;
+  --border-default: #35415e;
+  --border-default-rgb: 53 65 94;
+  --border-hover: #596885;
+  --border-hover-rgb: 89 104 133;
 
-  --btn-primary-bg: #f59e0b;
-  --btn-primary-bg-rgb: 245 158 11;
-  --btn-primary-hover: #fbbf24;
-  --btn-primary-hover-rgb: 251 191 36;
-  --btn-primary-text: #141518;
-  --btn-primary-text-rgb: 20 21 24;
+  --btn-primary-bg: #5d4ddc;
+  --btn-primary-bg-rgb: 93 77 220;
+  --btn-primary-hover: #5045d6;
+  --btn-primary-hover-rgb: 80 69 214;
+  --btn-primary-text: #ffffff;
+  --btn-primary-text-rgb: 255 255 255;
 
-  --btn-secondary-bg: #1d2028;
-  --btn-secondary-bg-rgb: 29 32 40;
-  --btn-secondary-hover: #262932;
-  --btn-secondary-hover-rgb: 38 41 50;
-  --btn-secondary-border: #2e323d;
-  --btn-secondary-border-rgb: 46 50 61;
-  --btn-secondary-text: #e5e7eb;
-  --btn-secondary-text-rgb: 229 231 235;
+  --btn-secondary-bg: #242e4b;
+  --btn-secondary-bg-rgb: 36 46 75;
+  --btn-secondary-hover: #302958;
+  --btn-secondary-hover-rgb: 48 41 88;
+  --btn-secondary-border: #35415e;
+  --btn-secondary-border-rgb: 53 65 94;
+  --btn-secondary-text: #c1cbe5;
+  --btn-secondary-text-rgb: 193 203 229;
 
-  --text-primary: #f8fafc;
-  --text-primary-rgb: 248 250 252;
-  --text-secondary: #cbd5e1;
-  --text-secondary-rgb: 203 213 225;
-  --text-muted: #94a3b8;
-  --text-muted-rgb: 148 163 184;
+  --text-primary: #f1f4ff;
+  --text-primary-rgb: 241 244 255;
+  --text-secondary: #c1cbe5;
+  --text-secondary-rgb: 193 203 229;
+  --text-muted: #a7b3d2;
+  --text-muted-rgb: 167 179 210;
   /* Metadata gelap: cyan terang agar timestamp & jadwal reset langsung terbaca */
-  --text-meta: #a5f3fc;
-  --text-meta-rgb: 165 243 252;
+  --text-meta: #a7b3d2;
+  --text-meta-rgb: 167 179 210;
 
-  --sidebar-bg: #141518;
-  --sidebar-bg-rgb: 20 21 24;
-  --sidebar-active: #23252a;
-  --sidebar-active-rgb: 35 37 42;
-  --sidebar-widget: #1e2026;
-  --sidebar-widget-rgb: 30 32 38;
-  --sidebar-text: #b4c0d2;
-  --sidebar-text-rgb: 180 192 210;
-  --sidebar-text-active: #ffffff;
-  --sidebar-text-active-rgb: 255 255 255;
+  --sidebar-bg: #0d1226;
+  --sidebar-bg-rgb: 13 18 38;
+  --sidebar-active: #2a2857;
+  --sidebar-active-rgb: 42 40 87;
+  --sidebar-widget: #2a2857;
+  --sidebar-widget-rgb: 42 40 87;
+  --sidebar-text: #b0bbdd;
+  --sidebar-text-rgb: 176 187 221;
+  --sidebar-text-active: #f5f5ff;
+  --sidebar-text-active-rgb: 245 245 255;
 
   --accent-amber: #f59e0b;
   --accent-amber-rgb: 245 158 11;
@@ -281,6 +282,12 @@
   --warn-300: 252 211 77;
   --warn-400: 251 191 36;
   --warn-500: 245 158 11;
+
+  --brand: #a897ff;
+  --brand-rgb: 168 151 255;
+
+  --brand-soft: #302958;
+  --brand-soft-rgb: 48 41 88;
 }
 
 @layer base {
@@ -320,7 +327,7 @@
   }
 
   :focus-visible {
-    outline: 2px solid var(--accent-amber);
+    outline: 2px solid var(--brand);
     outline-offset: 2px;
   }
 
@@ -330,6 +337,14 @@
 }
 
 @layer components {
+  .overview-banner {
+    background: linear-gradient(110deg, #211f52, #3c328c);
+  }
+
+  .dark .overview-banner {
+    background: linear-gradient(110deg, #211f4f, #30285f);
+  }
+
   .theme-surface {
     background-color: var(--bg-surface);
     border: 1.5px solid var(--border-default);
@@ -442,7 +457,7 @@
   }
 
   .field:focus {
-    border-color: var(--accent-amber);
+    border-color: var(--brand);
   }
 
   .label-caps {
@@ -521,7 +536,7 @@
   }
 
   .tab-content-enter {
-    animation: tab-fade 220ms ease-out both;
+    animation: tab-fade 180ms ease-out both;
   }
 
   /* Padding konten di App.tsx mengikuti lebar sidebar; transisi yang sama
@@ -546,11 +561,9 @@
 @keyframes tab-fade {
   from {
     opacity: 0;
-    transform: translateY(4px);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
   }
 }
 

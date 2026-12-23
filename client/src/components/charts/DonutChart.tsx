@@ -8,7 +8,7 @@ interface DonutChartProps {
 }
 
 const SLICE_COLORS: Record<OverviewModelSlice['key'], string> = {
-  opencode: 'var(--accent-amber)',
+  opencode: 'var(--brand)',
   gemini: '#10b981',
   local: '#6366f1'
 };

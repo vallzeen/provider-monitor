@@ -23,6 +23,7 @@ interface OverviewPageProps {
   onRefreshAll: () => void;
   onAddProvider: () => void;
   onOpenLogs: () => void;
+  onOpenConfig: () => void;
 }
 
 type ChartMode = 'latency' | 'requests';
@@ -73,28 +74,36 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   refreshing,
   onRefreshAll,
   onAddProvider,
-  onOpenLogs
+  onOpenLogs,
+  onOpenConfig
 }) => {
   const [chartMode, setChartMode] = useState<ChartMode>('latency');
+  const activeProviders = data?.kpis.providers.value;
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="overview-banner flex min-h-[154px] flex-wrap items-center justify-between gap-5 rounded-xl p-5 sm:px-7">
         <div>
-          <p className="label-caps">Executive Overview</p>
-          <h1 className="mt-1 text-xl font-semibold tracking-tight text-ink">
+          <p className="font-mono text-xs font-semibold uppercase tracking-wider text-indigo-100">Telemetri Sistem</p>
+          <h1 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-3xl">
             Kesehatan provider dan model
           </h1>
-          <p className="mt-1 text-sm leading-relaxed text-ink-secondary">
+          <p className="mt-1 text-sm leading-relaxed text-white/90">
             {data ? `Diperbarui ${formatRelative(data.generatedAt)} · ${data.rangeLabel}` : 'Memuat ringkasan...'}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="rounded-lg border border-white/25 bg-white/10 px-4 py-2 text-white">
+            <p className="font-mono text-[10px] uppercase tracking-wider">{data?.rangeLabel ?? 'Periode pantauan'}</p>
+            <p className="mt-0.5 font-mono text-xl font-semibold">{activeProviders == null ? '—' : formatNumber(activeProviders)}</p>
+            <p className="text-xs text-white/90">Provider aktif</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
           <button
             type="button"
             onClick={onRefreshAll}
             disabled={refreshing}
-            className="btn-secondary inline-flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold disabled:opacity-60"
+            className="inline-flex items-center gap-2 rounded-lg border border-white/60 px-3 py-2 text-xs font-semibold text-white hover:bg-white/10 disabled:opacity-60"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
             {refreshing ? 'Memeriksa...' : 'Refresh Semua'}
@@ -102,33 +111,29 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           <button
             type="button"
             onClick={onAddProvider}
-            className="btn-primary inline-flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold"
+            className="inline-flex items-center gap-2 rounded-lg bg-white px-3 py-2 text-xs font-semibold text-[#211f52] hover:bg-[#eeecff]"
           >
             <Server className="h-3.5 w-3.5" aria-hidden="true" />
             Tambah Provider
           </button>
+          </div>
         </div>
       </div>
 
       <section aria-label="KPI utama" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {KPI_META.map((meta, index) => {
+        {KPI_META.map((meta) => {
           const kpi = data?.kpis[meta.key];
-          const dark = index === 0;
           const Icon = meta.icon;
           return (
             <div
               key={meta.key}
-              className={
-                dark
-                  ? 'card-dark relative overflow-hidden p-4'
-                  : 'card relative overflow-hidden p-4'
-              }
+              className="card relative min-h-[114px] overflow-hidden p-4"
             >
               <div className="flex items-start justify-between gap-2">
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-secondary">
                   {meta.label}
                 </p>
-                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-soft text-amber-500">
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-brand-soft text-brand">
                   <Icon className="h-4 w-4" aria-hidden="true" />
                 </span>
               </div>
@@ -142,11 +147,11 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               <p className="mt-0.5 text-[11px] text-ink-secondary">
                 {kpi?.secondary ?? 'Belum ada data'}
               </p>
-              <div className="mt-2">
+              <div className="mt-2 max-w-36">
                 <Sparkline
                   data={kpi?.trend ?? [0, 0]}
-                  stroke="var(--accent-amber)"
-                  className="h-8 w-full"
+                  stroke="var(--brand)"
+                  className="h-4 w-full"
                 />
               </div>
             </div>
@@ -154,7 +159,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         })}
       </section>
 
-      <section className="grid grid-cols-1 gap-4 xl:grid-cols-[65%_35%]">
+      <section className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,65fr)_minmax(0,35fr)]">
         <div className="card p-4">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
@@ -219,7 +224,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
       <section aria-label="Operasional" className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <div className="card p-4">
           <div className="flex items-center gap-2">
-            <Gauge className="h-4 w-4 text-amber-500" aria-hidden="true" />
+            <Gauge className="h-4 w-4 text-brand" aria-hidden="true" />
             <h2 className="text-sm font-semibold text-ink">Provider Tercepat</h2>
           </div>
           <ul className="mt-3 space-y-2">
@@ -251,13 +256,13 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         <div className="card p-4">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Activity className="h-4 w-4 text-amber-500" aria-hidden="true" />
+              <Activity className="h-4 w-4 text-brand" aria-hidden="true" />
               <h2 className="text-sm font-semibold text-ink">Pemeriksaan Terakhir</h2>
             </div>
             <button
               type="button"
               onClick={onOpenLogs}
-              className="text-[11px] font-semibold text-ink-secondary transition hover:text-amber-500"
+              className="text-[11px] font-semibold text-ink-secondary transition hover:text-brand"
             >
               Lihat semua
             </button>
@@ -288,7 +293,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
 
         <div className="card p-4">
           <div className="flex items-center gap-2">
-            <AlertTriangle className="h-4 w-4 text-amber-500" aria-hidden="true" />
+            <AlertTriangle className="h-4 w-4 text-brand" aria-hidden="true" />
             <h2 className="text-sm font-semibold text-ink">Peringatan</h2>
           </div>
           <ul className="mt-3 space-y-2">
@@ -317,7 +322,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             <button
               type="button"
               onClick={onOpenLogs}
-              className="mt-3 inline-flex items-center gap-1 text-[11px] font-semibold text-ink-secondary transition hover:text-amber-500"
+              className="mt-3 inline-flex items-center gap-1 text-[11px] font-semibold text-ink-secondary transition hover:text-brand"
             >
               Buka Health Logs
               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -325,6 +330,16 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           )}
         </div>
       </section>
+      <div className="card flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+        <div className="flex items-center gap-3">
+          <span className="grid h-9 w-9 place-items-center rounded-lg bg-brand-soft text-brand" aria-hidden="true">{'{ }'}</span>
+          <div>
+            <p className="text-sm font-semibold text-ink">Konfigurasi OpenCode</p>
+            <p className="font-mono text-xs text-ink-muted">opencode.json</p>
+          </div>
+        </div>
+        <button type="button" onClick={onOpenConfig} className="btn-secondary rounded-lg px-3 py-2 text-xs font-semibold">Sync / Export JSON</button>
+      </div>
     </div>
   );
 };

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Moon, Sun } from 'lucide-react';
 import type { ThemeMode } from '../lib/theme';
 import { applyTheme, getInitialTheme, storeTheme } from '../lib/theme';
-import { SIDEBAR_EASE, sidebarLabelMotion } from '../lib/motion';
+import { sidebarLabelMotion } from '../lib/motion';
 
 interface ThemeToggleProps {
   /**
@@ -42,11 +42,9 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({ collapsed = false }) =
       aria-checked={isDark}
       aria-label={actionLabel}
       title={label}
-      className={`flex w-full items-center rounded-lg border border-white/10 bg-white/5 py-2.5 text-[13px] font-medium text-sidebar-text transition-[padding,gap,background-color,color] duration-300 ${SIDEBAR_EASE} hover:bg-white/10 hover:text-white ${
-        collapsed ? 'gap-0 px-4' : 'gap-3 px-3'
-      }`}
+      className="flex h-10 w-full items-center gap-3 rounded-lg border border-white/10 bg-white/5 pl-[15px] text-[13px] font-medium text-sidebar-text transition-colors hover:bg-white/10 hover:text-white"
     >
-      <Icon className="h-4 w-4 shrink-0 text-amber" aria-hidden="true" />
+      <Icon className="h-4 w-4 shrink-0 text-sidebar-text-active" aria-hidden="true" />
       <span className={sidebarLabelMotion(collapsed)}>{label}</span>
     </button>
   );

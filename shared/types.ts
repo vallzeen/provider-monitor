@@ -218,6 +218,12 @@ export interface GeminiQuotaWindowInfo {
   description?: string;
 }
 
+export interface AntigravityCliUsage {
+  groups: Array<{ label: string; weekly?: GeminiQuotaWindowInfo; fiveHour?: GeminiQuotaWindowInfo }>;
+  checkedAt: string;
+  status: 'ok' | 'unavailable' | 'not-installed';
+}
+
 export interface GeminiQuotaGroupSummary {
   id: 'gemini' | 'claude-gpt';
   displayName: string;

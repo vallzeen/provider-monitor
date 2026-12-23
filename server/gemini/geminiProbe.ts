@@ -659,11 +659,40 @@ async function loadCodeAssistInfo(
   };
 }
 
-const WEEKLY_WINDOW_THRESHOLD_MS = 24 * 60 * 60 * 1000;
+const FIVE_HOURS_MS = 5 * 60 * 60 * 1000;
 
-interface RawBucketEntry extends GeminiModelQuotaBucket {
-  windowType: '5h' | 'weekly';
+function quotaWindowType(bucket: Record<string, unknown>): '5h' | 'weekly' | undefined {
+  const duration = asNumber(bucket.durationSeconds ?? bucket.windowSeconds ?? bucket.periodSeconds);
+  if (duration === 7 * 24 * 60 * 60) return 'weekly';
+  if (duration === 5 * 60 * 60) return '5h';
+  const fields = [bucket.window, bucket.windowType, bucket.window_type, bucket.period, bucket.duration,
+    bucket.bucketId, bucket.bucket_id, bucket.displayName, bucket.display_name, bucket.description];
+  for (const field of fields) {
+    const normalized = typeof field === 'string' ? field.toLowerCase().replace(/[^a-z0-9]/g, '') : '';
+    if (/weekly|(?:^|limit|window|period)week$|1week|everyweek|7day|p1w|p7d/.test(normalized)) return 'weekly';
+    if (/5h|5hour|fivehour/.test(normalized)) return '5h';
+  }
+  return undefined;
 }
+
+function quotaWindowInfo(bucket: Record<string, unknown>): GeminiQuotaWindowInfo | undefined {
+  const percent = asNumber(bucket.remainingPercent ?? bucket.remainingPercentage);
+  const fraction = asNumber(bucket.remainingFraction ?? bucket.remaining_fraction) ?? (percent === undefined ? undefined : percent / 100);
+  if (fraction === undefined || fraction < 0 || fraction > 1) return undefined;
+  const resetTime = asString(bucket.resetTime ?? bucket.reset_time ?? bucket.resetAt);
+  const description = asString(bucket.description);
+  return { remainingFraction: fraction, remainingPercent: Math.round(fraction * 100),
+    ...(resetTime ? { resetTime } : {}), ...(description ? { description } : {}) };
+}
+
+function lowestWindow(current: GeminiQuotaWindowInfo | undefined, incoming: GeminiQuotaWindowInfo): GeminiQuotaWindowInfo {
+  if (!current || incoming.remainingFraction < current.remainingFraction) return incoming;
+  if (incoming.remainingFraction === current.remainingFraction && incoming.resetTime &&
+      (!current.resetTime || Date.parse(incoming.resetTime) < Date.parse(current.resetTime))) return incoming;
+  return current;
+}
+
+type RawBucketEntry = GeminiModelQuotaBucket;
 
 function parseRawQuotaBuckets(
   rawBuckets: unknown,
@@ -680,34 +709,24 @@ function parseRawQuotaBuckets(
     if (!rawModelId) continue;
 
     const modelId = rawModelId.replace(/^models\//i, '');
-    const rawFraction = asNumber(item.remainingFraction) ?? 0;
-    const remainingFraction = Math.min(1, Math.max(0, rawFraction));
-    const remainingPercent = Math.round(remainingFraction * 100);
-    const resetTime = asString(item.resetTime ?? item.resetAt);
-    const windowField = (asString(item.window) ?? asString(item.bucketId) ?? '').toLowerCase();
-    const resetMs = resetTime ? Date.parse(resetTime) : Number.NaN;
-    const windowType: '5h' | 'weekly' =
-      windowField.includes('weekly') ||
-      (!Number.isNaN(resetMs) && resetMs - nowMs > WEEKLY_WINDOW_THRESHOLD_MS)
-        ? 'weekly'
-        : '5h';
-
-    entries.push({
-      modelId,
-      displayName: displayNameMap?.get(modelId) || formatGeminiModelDisplayName(modelId),
-      windowType,
-      remainingFraction,
-      remainingPercent,
-      ...(resetTime ? { resetTime } : {})
-    });
+    const window = quotaWindowInfo(item);
+    if (!window) continue;
+    const untilReset = window.resetTime ? Date.parse(window.resetTime) - nowMs : Number.NaN;
+    const hasWindowMetadata = [item.window, item.windowType, item.period, item.duration, item.durationSeconds,
+      item.windowSeconds, item.periodSeconds].some((value) => value !== undefined && value !== null);
+    // Legacy model buckets can omit their cadence. Keep their short-window display,
+    // but never infer a weekly entitlement solely from a distant reset date.
+    const windowType = quotaWindowType(item) ??
+      (!hasWindowMetadata && untilReset > 0 && untilReset <= FIVE_HOURS_MS ? '5h' : undefined);
+    entries.push({ modelId, displayName: displayNameMap?.get(modelId) || formatGeminiModelDisplayName(modelId),
+      windowType, ...window });
   }
 
   return entries;
 }
 
 function deduplicateQuotaBuckets(entries: RawBucketEntry[]): GeminiModelQuotaBucket[] {
-  // Pisahkan berdasarkan (modelId + windowType) agar bucket mingguan (>24 jam)
-  // tidak pernah ditimpa oleh bucket 5-jam (<=24 jam) pada model yang sama.
+  // Jendela kuota yang dilaporkan untuk model yang sama disimpan terpisah.
   const byModelAndWindow = new Map<string, GeminiModelQuotaBucket>();
 
   for (const entry of entries) {
@@ -828,78 +847,38 @@ function parseQuotaSummaryGroups(
   let geminiGroup: GeminiQuotaGroupSummary | undefined;
   let claudeGptGroup: GeminiQuotaGroupSummary | undefined;
 
-  if (isRecord(summaryBody) && Array.isArray(summaryBody.groups)) {
-    for (const rawGroup of summaryBody.groups) {
+  const wrapped = isRecord(summaryBody) ? summaryBody.data ?? summaryBody.response : undefined;
+  const body = isRecord(wrapped) ? wrapped : summaryBody;
+  const groups = isRecord(body) ? body.groups ?? body.quotaGroups ?? body.quota_groups : undefined;
+  if (Array.isArray(groups)) {
+    for (const rawGroup of groups) {
       if (!isRecord(rawGroup)) continue;
-      const displayName = asString(rawGroup.displayName) ?? '';
+      const displayName = asString(rawGroup.displayName ?? rawGroup.display_name ?? rawGroup.name) ?? '';
       const description = asString(rawGroup.description);
-      const rawBuckets = Array.isArray(rawGroup.buckets) ? rawGroup.buckets : [];
+      const buckets = rawGroup.buckets ?? rawGroup.quotaBuckets ?? rawGroup.quota_buckets ?? rawGroup.windows;
+      if (!Array.isArray(buckets)) continue;
 
-      let weekly: GeminiQuotaWindowInfo | undefined;
-      let fiveHour: GeminiQuotaWindowInfo | undefined;
-      let has1pBucket = false;
-      let has3pBucket = false;
-
-      for (const rawBucket of rawBuckets) {
-        if (!isRecord(rawBucket)) continue;
-        const bucketId = (asString(rawBucket.bucketId) ?? '').toLowerCase();
-        const bucketWindow = (asString(rawBucket.window) ?? '').toLowerCase();
-        const bucketName = (asString(rawBucket.displayName) ?? '').toLowerCase();
-
-        if (bucketId.startsWith('1p') || bucketId.includes('gemini')) has1pBucket = true;
-        if (bucketId.startsWith('3p') || bucketId.includes('claude') || bucketId.includes('gpt')) {
-          has3pBucket = true;
-        }
-
-        const rawFraction = asNumber(rawBucket.remainingFraction) ?? 0;
-        const remainingFraction = Math.min(1, Math.max(0, rawFraction));
-        const windowInfo: GeminiQuotaWindowInfo = {
-          remainingFraction,
-          remainingPercent: Math.round(remainingFraction * 100),
-          ...(asString(rawBucket.resetTime) ? { resetTime: asString(rawBucket.resetTime) } : {}),
-          ...(asString(rawBucket.description)
-            ? { description: asString(rawBucket.description) }
-            : {})
+      for (const bucket of buckets) {
+        if (!isRecord(bucket) || bucket.disabled === true) continue;
+        const window = quotaWindowType(bucket);
+        const info = quotaWindowInfo(bucket);
+        if (!window || !info) continue;
+        const bucketId = (asString(bucket.bucketId ?? bucket.bucket_id ?? bucket.id) ?? '').toLowerCase();
+        const identity = (asString(rawGroup.groupId ?? rawGroup.group_id ?? rawGroup.id) ?? '').toLowerCase() + ' ' + displayName.toLowerCase();
+        const family = /^(?:1p|gemini)/.test(bucketId) ? 'gemini'
+          : /^(?:3p|claude|gpt)/.test(bucketId) ? 'claude-gpt'
+          : identity.includes('gemini') || /\b1p\b/.test(identity) ? 'gemini'
+          : /claude|gpt|\b3p\b/.test(identity) ? 'claude-gpt' : undefined;
+        if (!family) continue;
+        const existing = family === 'gemini' ? geminiGroup : claudeGptGroup;
+        const field = window === 'weekly' ? 'weekly' : 'fiveHour';
+        const group: GeminiQuotaGroupSummary = {
+          id: family, displayName: displayName || (family === 'gemini' ? 'Gemini Models' : 'Claude & GPT Models'),
+          ...(description ? { description } : {}), ...existing,
+          [field]: lowestWindow(existing?.[field], info)
         };
-
-        if (
-          bucketWindow === 'weekly' ||
-          bucketId.includes('weekly') ||
-          bucketName.includes('weekly')
-        ) {
-          weekly = windowInfo;
-        } else if (
-          bucketWindow === '5h' ||
-          bucketWindow === 'five_hour' ||
-          bucketId.includes('5h') ||
-          bucketName.includes('five hour') ||
-          bucketName.includes('5-hour')
-        ) {
-          fiveHour = windowInfo;
-        }
-      }
-
-      const lowerName = displayName.toLowerCase();
-      const isGemini = lowerName.includes('gemini') || (has1pBucket && !has3pBucket);
-      const isClaudeGpt =
-        lowerName.includes('claude') || lowerName.includes('gpt') || has3pBucket;
-
-      if (isGemini) {
-        geminiGroup = {
-          id: 'gemini',
-          displayName: displayName || 'Gemini Models',
-          ...(description ? { description } : {}),
-          ...(fiveHour ? { fiveHour } : {}),
-          ...(weekly ? { weekly } : {})
-        };
-      } else if (isClaudeGpt) {
-        claudeGptGroup = {
-          id: 'claude-gpt',
-          displayName: displayName || 'Claude & GPT Models',
-          ...(description ? { description } : {}),
-          ...(fiveHour ? { fiveHour } : {}),
-          ...(weekly ? { weekly } : {})
-        };
+        if (family === 'gemini') geminiGroup = group;
+        else claudeGptGroup = group;
       }
     }
   }
@@ -982,18 +961,32 @@ async function postOptionalAntigravityEndpoint(
   }
 }
 
+const quotaRequests = new Map<string, Promise<GeminiAccountStatus>>();
+
 export async function fetchGeminiQuota(
   account: GeminiAccountConfig,
-  options?: { forceRefresh?: boolean; fetchImpl?: FetchLike; pollIntervalMs?: number }
+  options?: { forceRefresh?: boolean; maxAgeMs?: number; fetchImpl?: FetchLike; pollIntervalMs?: number }
 ): Promise<GeminiAccountStatus> {
-  const forceRefresh = options?.forceRefresh ?? false;
+  if (!options?.forceRefresh) {
+    const cached = getCachedGeminiStatus(account.id);
+    if (cached && (options?.maxAgeMs === undefined || Date.now() - Date.parse(cached.lastChecked) < options.maxAgeMs)) {
+      return cached;
+    }
+  }
+
+  const pending = quotaRequests.get(account.id);
+  if (pending) return pending;
+  const request = probeGeminiQuota(account, options).finally(() => quotaRequests.delete(account.id));
+  quotaRequests.set(account.id, request);
+  return request;
+}
+
+async function probeGeminiQuota(
+  account: GeminiAccountConfig,
+  options?: { fetchImpl?: FetchLike; pollIntervalMs?: number }
+): Promise<GeminiAccountStatus> {
   const fetchImpl = options?.fetchImpl ?? fetch;
   const pollIntervalMs = options?.pollIntervalMs ?? ONBOARD_POLL_INTERVAL_MS;
-
-  if (!forceRefresh) {
-    const cached = getCachedGeminiStatus(account.id);
-    if (cached) return cached;
-  }
 
   const started = performance.now();
   let currentAccount = account;
@@ -1064,7 +1057,7 @@ export async function fetchGeminiQuota(
         headers: buildAntigravityHeaders(currentAccount.accessToken),
         body: JSON.stringify(resolvedProjectId ? { project: resolvedProjectId } : {}),
         signal: AbortSignal.timeout(GEMINI_PROBE_TIMEOUT_MS)
-      }),
+      }).catch(() => undefined),
       postOptionalAntigravityEndpoint(
         `${activeOrigin}/v1internal:retrieveUserQuotaSummary`,
         currentAccount.accessToken,
@@ -1081,8 +1074,16 @@ export async function fetchGeminiQuota(
 
     const latencyMs = Math.round(performance.now() - quotaStarted);
 
-    if (!response.ok) {
-      const errorMessage = await readErrorMessage(response, 'Gagal mengambil kuota Google Gemini');
+    const body: unknown = response?.ok ? await response.json().catch(() => undefined) : undefined;
+    const initialDisplayMap = parseAvailableModels(availableModelsBody, []).displayNameMap;
+    const rawEntries = isRecord(body) ? parseRawQuotaBuckets(body.buckets, initialDisplayMap) : [];
+    const quotaSummary = parseQuotaSummaryGroups(summaryBody, rawEntries);
+    const hasSummary = Boolean(quotaSummary.gemini || quotaSummary.claudeGpt);
+
+    if (!isRecord(body) && !hasSummary) {
+      const errorMessage = response && !response.ok
+        ? await readErrorMessage(response, 'Gagal mengambil kuota Google Gemini')
+        : 'Google tidak mengembalikan data kuota yang dapat dibaca.';
       const status: GeminiAccountStatus = {
         accountId: account.id,
         online: false,
@@ -1096,14 +1097,9 @@ export async function fetchGeminiQuota(
       return status;
     }
 
-    const body: unknown = await response.json();
-    const initialDisplayMap = parseAvailableModels(availableModelsBody, []).displayNameMap;
-    const rawEntries = isRecord(body)
-      ? parseRawQuotaBuckets(body.buckets, initialDisplayMap)
-      : [];
+    if (response && !response.ok) await response.body?.cancel().catch(() => undefined);
     const buckets = deduplicateQuotaBuckets(rawEntries);
     const { models: availableModels } = parseAvailableModels(availableModelsBody, buckets);
-    const quotaSummary = parseQuotaSummaryGroups(summaryBody, rawEntries);
 
     const status: GeminiAccountStatus = {
       accountId: account.id,
@@ -1112,7 +1108,7 @@ export async function fetchGeminiQuota(
       tierLabel: tierLabel ?? 'Google One AI Pro',
       buckets,
       ...(availableModels.length > 0 ? { availableModels } : {}),
-      ...(quotaSummary.gemini || quotaSummary.claudeGpt ? { quotaSummary } : {}),
+      ...(hasSummary ? { quotaSummary } : {}),
       lastChecked: new Date().toISOString()
     };
     setCachedGeminiStatus(account.id, status);

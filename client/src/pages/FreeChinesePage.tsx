@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Globe, Loader2, Plus, Search, Sparkles, Wand2, X } from 'lucide-react';
+import { Globe, Loader2, Plus, RefreshCw, Search, Sparkles, Wand2, X } from 'lucide-react';
+import { SummaryCards } from '../components/SummaryCards';
 import type {
   NormalizedProvider,
   ProviderStatusInfo,
@@ -10,13 +11,16 @@ import {
   fetchFreeChineseProviders,
   saveFreeChineseProviders
 } from '../lib/api';
-import { ProviderCard } from '../components/ProviderCard';
+import { ProviderTable } from '../components/ProviderTable';
 import { Modal } from '../components/Modal';
 
 interface FreeChinesePageProps {
   providers: NormalizedProvider[];
   loading: boolean;
   searchQuery: string;
+  onSearchChange: (query: string) => void;
+  refreshing: boolean;
+  onRefresh: () => void;
   onEdit: (provider: NormalizedProvider) => void;
   onDeleted: (id: string) => void;
   onOpenModels: (provider: NormalizedProvider) => void;
@@ -90,6 +94,9 @@ export const FreeChinesePage: React.FC<FreeChinesePageProps> = ({
   providers,
   loading,
   searchQuery,
+  onSearchChange,
+  refreshing,
+  onRefresh,
   onEdit,
   onDeleted,
   onOpenModels,
@@ -105,6 +112,8 @@ export const FreeChinesePage: React.FC<FreeChinesePageProps> = ({
   const [pickerQuery, setPickerQuery] = useState('');
   const [pickerSelection, setPickerSelection] = useState<Set<string>>(new Set());
   const [saving, setSaving] = useState(false);
+  const [view, setView] = useState<'curated' | 'candidates' | 'missing'>('curated');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'online' | 'offline'>('all');
 
   useEffect(() => {
     let cancelled = false;
@@ -142,15 +151,23 @@ export const FreeChinesePage: React.FC<FreeChinesePageProps> = ({
       .filter((provider): provider is NormalizedProvider => provider !== undefined);
   }, [providers, selectedIds]);
 
-  const missingCount = useMemo(
-    () => selectedIds.filter((id) => !providers.some((provider) => provider.id === id)).length,
+  const missingIds = useMemo(
+    () => selectedIds.filter((id) => !providers.some((provider) => provider.id === id)),
     [providers, selectedIds]
   );
 
+  const candidates = useMemo(() => {
+    const curatedIds = new Set(selectedIds);
+    return providers.filter((provider) => !curatedIds.has(provider.id) && isChineseOrFreeProvider(provider));
+  }, [providers, selectedIds]);
+
   const query = searchQuery.trim().toLowerCase();
   const visibleProviders = useMemo(() => {
-    if (!query) return curatedProviders;
-    return curatedProviders.filter((provider) => {
+    const list = view === 'candidates' ? candidates : curatedProviders;
+    return list.filter((provider) => {
+      if (statusFilter === 'online' && provider.status?.online !== true) return false;
+      if (statusFilter === 'offline' && provider.status?.online !== false) return false;
+      if (!query) return true;
       if (provider.name.toLowerCase().includes(query)) return true;
       if (provider.id.toLowerCase().includes(query)) return true;
       if (provider.baseURL?.toLowerCase().includes(query)) return true;
@@ -163,7 +180,7 @@ export const FreeChinesePage: React.FC<FreeChinesePageProps> = ({
           model.key.toLowerCase().includes(query)
       );
     });
-  }, [curatedProviders, query]);
+  }, [candidates, curatedProviders, query, statusFilter, view]);
 
   const pickerProviders = useMemo(() => {
     const pickerTerm = pickerQuery.trim().toLowerCase();
@@ -266,9 +283,9 @@ export const FreeChinesePage: React.FC<FreeChinesePageProps> = ({
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="label-caps">Kurasi Provider</p>
-          <h1 className="mt-1 flex items-center gap-2 text-xl font-semibold tracking-tight text-ink">
-            <Globe className="h-5 w-5 text-amber-500" aria-hidden="true" />
+          <p className="label-caps">Sumber Terkurasi</p>
+          <h1 className="mt-1 flex items-center gap-2 text-2xl font-semibold tracking-tight text-ink">
+            <Globe className="h-5 w-5 text-brand" aria-hidden="true" />
             Free Chinese Provider
           </h1>
           <p className="mt-1 text-sm leading-relaxed text-ink-secondary">
@@ -276,6 +293,12 @@ export const FreeChinesePage: React.FC<FreeChinesePageProps> = ({
             langsung dari OpenCode Providers, tanpa mengetik ulang Base URL atau API key.
           </p>
         </div>
+        <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={onRefresh} disabled={refreshing}
+          className="btn-secondary inline-flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold disabled:opacity-60">
+          <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
+          Refresh Status
+        </button>
         <button
           type="button"
           onClick={openPicker}
@@ -285,27 +308,34 @@ export const FreeChinesePage: React.FC<FreeChinesePageProps> = ({
           <Plus className="h-3.5 w-3.5" aria-hidden="true" />
           Pilih dari Provider Tersedia
         </button>
+        </div>
       </div>
 
-      <div
-        className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3 text-sm"
-        role="status"
-      >
-        <span className="inline-flex items-center gap-1.5 text-ink-secondary">
-          <Sparkles className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" />
-          <strong className="font-mono text-ink">{curatedProviders.length}</strong> provider dikurasi
-        </span>
-        {missingCount > 0 && (
-          <span className="inline-flex items-center gap-1.5 text-ink-muted">
-            <X className="h-3.5 w-3.5" aria-hidden="true" />
-            {missingCount} entri tidak lagi ada di konfigurasi
-          </span>
-        )}
-        {candidateCount > 0 && (
-          <span className="ml-auto font-mono text-[11px] text-ink-muted">
-            {candidateCount} kandidat China/Free terdeteksi
-          </span>
-        )}
+      <SummaryCards items={[
+        { label: 'Dikurasi', description: 'Provider dalam daftar kurasi', count: listLoading ? null : curatedProviders.length, icon: Globe },
+        { label: 'Entri Hilang', description: 'Tidak ada lagi di konfigurasi', count: listLoading || loading ? null : missingIds.length, icon: X },
+        { label: 'Kandidat', description: 'Kandidat China / Free terdeteksi', count: loading || listLoading ? null : candidates.length, icon: Sparkles }
+      ]} />
+
+      <div className="card flex flex-wrap items-center gap-2 p-2">
+        <div className="flex flex-wrap gap-1" role="group" aria-label="Tampilan kurasi">
+          {([
+            ['curated', 'Kurasi', curatedProviders.length],
+            ['candidates', 'Kandidat', candidates.length],
+            ['missing', 'Entri hilang', missingIds.length]
+          ] as const).map(([key, label, count]) => (
+            <button key={key} type="button" aria-pressed={view === key} onClick={() => setView(key)}
+              className={`rounded-lg px-3 py-2 text-xs font-medium ${view === key ? 'bg-brand-soft text-brand' : 'text-ink-secondary hover:bg-subtle'}`}>
+              {label} · {count}
+            </button>
+          ))}
+        </div>
+        <input type="search" aria-label="Cari di kurasi" placeholder="Cari nama provider…" className="field ml-auto w-full sm:w-48"
+          value={searchQuery} onChange={(event) => onSearchChange(event.target.value)} />
+        <select aria-label="Status provider kurasi" className="field w-auto" value={view === 'missing' ? 'all' : statusFilter} disabled={view === 'missing'}
+          onChange={(event) => setStatusFilter(event.target.value as typeof statusFilter)}>
+          <option value="all">Semua status</option><option value="online">Online</option><option value="offline">Offline</option>
+        </select>
       </div>
 
       {listError && (
@@ -328,22 +358,35 @@ export const FreeChinesePage: React.FC<FreeChinesePageProps> = ({
             </div>
           ))}
         </div>
+      ) : view === 'missing' ? (
+        <section className="card space-y-2 p-4" aria-label="Entri hilang">
+          {missingIds.filter((id) => id.toLowerCase().includes(query)).length ? (
+            <ul className="divide-y divide-line">
+              {missingIds.filter((id) => id.toLowerCase().includes(query)).map((id) => (
+                <li key={id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                  <span className="break-all font-mono text-xs text-ink">{id}</span>
+                  <span className="badge-warn rounded-lg px-2 py-1 text-xs">Tidak ada di konfigurasi</span>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="text-sm text-ink-muted">Tidak ada entri hilang yang cocok.</p>}
+        </section>
       ) : visibleProviders.length === 0 ? (
         <div className="card flex flex-col items-center justify-center px-6 py-14 text-center">
-          <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-soft text-amber-500">
+          <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-brand-soft text-brand">
             <Globe className="h-5 w-5" aria-hidden="true" />
           </span>
           <h2 className="mt-3 text-sm font-semibold text-ink">
-            {curatedProviders.length === 0
+            {view === 'candidates' ? 'Tidak ada kandidat yang cocok' : curatedProviders.length === 0
               ? 'Belum ada provider dikurasi'
               : 'Tidak ada provider yang cocok'}
           </h2>
           <p className="mt-1 max-w-md text-sm leading-relaxed text-ink-secondary">
-            {curatedProviders.length === 0
+            {view === 'candidates' ? 'Ubah kata kunci atau filter status untuk mencari kandidat.' : curatedProviders.length === 0
               ? 'Tambahkan provider China atau free tier favorit Anda dari daftar OpenCode Providers. Pilihan tersimpan otomatis.'
               : 'Ubah kata kunci pencarian untuk menemukan provider dalam kurasi.'}
           </p>
-          {curatedProviders.length === 0 && (
+          {view === 'curated' && curatedProviders.length === 0 && (
             <button
               type="button"
               onClick={openPicker}
@@ -356,23 +399,12 @@ export const FreeChinesePage: React.FC<FreeChinesePageProps> = ({
           )}
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {visibleProviders.map((provider) => (
-            <ProviderCard
-              key={provider.id}
-              provider={provider}
-              onEdit={onEdit}
-              onDeleted={onDeleted}
-              onOpenModels={onOpenModels}
-              onStatusUpdated={onStatusUpdated}
-              onMetaUpdated={onMetaUpdated}
-              onUnauthorized={onUnauthorized}
-              onToast={onToast}
-              onRemoveFromCollection={handleRemoveFromCollection}
-              collectionLabel="Free Chinese"
-            />
-          ))}
-        </div>
+        <ProviderTable providers={visibleProviders} label="Daftar Free Chinese Provider"
+          onEdit={onEdit} onDeleted={onDeleted} onOpenModels={onOpenModels}
+          onStatusUpdated={onStatusUpdated} onMetaUpdated={onMetaUpdated}
+          onUnauthorized={onUnauthorized} onToast={onToast}
+          onRemoveFromCollection={view === 'curated' ? handleRemoveFromCollection : undefined}
+          collectionLabel={view === 'curated' ? 'Free Chinese' : undefined} />
       )}
 
       <Modal

@@ -35,6 +35,7 @@ import type {
   UpsertGeminiAccountPayload,
   UpsertProviderPayload
 } from '../types';
+import type { AntigravityCliUsage } from '../../../shared/types';
 
 export class ApiError extends Error {
   status: number;
@@ -796,12 +797,17 @@ export async function deleteGeminiAccount(id: string): Promise<void> {
 }
 
 export async function refreshGeminiAccount(
-  id: string
+  id: string,
+  automatic = false
 ): Promise<{ account: GeminiAccountViewModel; status: GeminiAccountStatus }> {
   return request<{ account: GeminiAccountViewModel; status: GeminiAccountStatus }>(
-    `/api/gemini/accounts/${encodeURIComponent(id)}/refresh`,
+    `/api/gemini/accounts/${encodeURIComponent(id)}/refresh${automatic ? '?automatic=true' : ''}`,
     { method: 'POST' }
   );
+}
+
+export async function fetchLocalAntigravityUsage(): Promise<AntigravityCliUsage> {
+  return request<AntigravityCliUsage>('/api/gemini/local-cli-usage', { method: 'GET' });
 }
 
 export async function testGeminiAccountModel(

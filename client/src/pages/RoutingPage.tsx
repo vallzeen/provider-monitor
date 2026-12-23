@@ -239,8 +239,8 @@ export const RoutingPage: React.FC<RoutingPageProps> = ({ onUnauthorized, onToas
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="label-caps">Prioritas dan Fallback</p>
-          <h1 className="mt-1 text-xl font-semibold tracking-tight text-ink">Routing &amp; Fallbacks</h1>
+          <p className="label-caps">Ketersediaan Model</p>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-ink">Routing &amp; Fallbacks</h1>
           <p className="mt-1 max-w-2xl text-sm leading-relaxed text-ink-secondary">
             Susun rantai model primary dan fallback. Jika status pemicu muncul, permintaan berpindah ke model berikutnya.
           </p>
@@ -288,199 +288,208 @@ export const RoutingPage: React.FC<RoutingPageProps> = ({ onUnauthorized, onToas
         </div>
       )}
 
-      <section className="card p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-sm font-semibold text-ink">Rantai Model</h2>
-            <p className="mt-0.5 text-[11px] text-ink-secondary">
-              Urutan dari primary ke fallback terakhir. Maksimal 3 model.
-            </p>
-          </div>
-          {chain.length < 3 && (
-            <button
-              type="button"
-              onClick={addNode}
-              className="btn-ghost inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium"
-            >
-              <Plus className="h-3 w-3" aria-hidden="true" />
-              Tambah Fallback
-            </button>
-          )}
-        </div>
-
-        {loading && chain.length === 0 ? (
-          <div className="mt-4 space-y-3">
-            {[1, 2].map((n) => (
-              <div key={n} className="h-24 animate-pulse rounded-xl border border-line bg-canvas" />
-            ))}
-          </div>
-        ) : chain.length === 0 ? (
-          <div className="mt-4 rounded-xl border border-dashed border-line bg-canvas px-4 py-8 text-center">
-            <p className="text-sm font-semibold text-ink">Belum ada rantai routing</p>
-            <p className="mt-1 text-sm leading-relaxed text-ink-secondary">
-              Tambahkan model primary untuk mulai mengatur fallback 429 dan 503.
-            </p>
-            <button
-              type="button"
-              onClick={addNode}
-              className="btn-primary mt-3 inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold"
-            >
-              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-              Tambah Model Primary
-            </button>
-          </div>
-        ) : (
-          <ol className="mt-4 space-y-2">
-            {chain.map((node, index) => {
-              const group = providerGroups.find((item) => item.providerId === node.providerId);
-              return (
-                <li key={`${node.providerId}-${index}`}>
-                  <div className="rounded-xl border border-line bg-canvas p-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider ${
-                            index === 0
-                              ? 'bg-amber text-amber-ink'
-                              : 'bg-subtle text-ink-secondary'
-                          }`}
-                        >
-                          {index === 0 && <Target className="h-3 w-3" aria-hidden="true" />}
-                          {SLOT_LABEL[index] ?? `Fallback ${index}`}
-                        </span>
-                        {index === 0 && (
-                          <span className="text-[11px] text-ink-secondary">Model utama</span>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => removeNode(index)}
-                        className="icon-btn hover:bg-rose-500/10 hover:text-rose-500"
-                        title="Hapus dari rantai"
-                        aria-label={`Hapus ${SLOT_LABEL[index] ?? 'node'}`}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      </button>
-                    </div>
-
-                    <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                      <label className="block">
-                        <span className="text-[11px] font-medium uppercase tracking-wider text-ink-secondary">
-                          Provider / Akun
-                        </span>
-                        <select
-                          value={node.providerId}
-                          onChange={(event) => handleProviderChange(index, event.target.value)}
-                          className="field mt-1"
-                        >
-                          <option value="">Pilih provider</option>
-                          {providerGroups.map((item) => (
-                            <option key={item.providerId} value={item.providerId}>
-                              {item.providerName} ({item.source === 'gemini' ? 'Gemini' : 'OpenCode'})
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label className="block">
-                        <span className="text-[11px] font-medium uppercase tracking-wider text-ink-secondary">
-                          Model
-                        </span>
-                        <select
-                          value={node.modelKey}
-                          onChange={(event) => updateNode(index, { modelKey: event.target.value })}
-                          className="field mt-1"
-                          disabled={!group}
-                        >
-                          <option value="">Pilih model</option>
-                          {(group?.models ?? []).map((modelKey) => (
-                            <option key={modelKey} value={modelKey}>
-                              {modelKey}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    </div>
-                  </div>
-                  {index < chain.length - 1 && (
-                    <div className="flex justify-center py-1 text-ink-muted" aria-hidden="true">
-                      <ArrowDown className="h-3.5 w-3.5" />
-                    </div>
-                  )}
-                </li>
-              );
-            })}
-          </ol>
-        )}
-      </section>
-
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,0.63fr)_minmax(0,0.37fr)]">
         <section className="card p-4">
-          <h2 className="text-sm font-semibold text-ink">Status Pemicu Fallback</h2>
-          <p className="mt-0.5 text-[11px] text-ink-secondary">
-            Fallback dijalankan bila model sebelumnya mengembalikan status berikut.
-          </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            {TRIGGER_STATUSES.map((status) => {
-              const active = triggerStatuses.includes(status.value);
-              return (
-                <button
-                  key={status.value}
-                  type="button"
-                  onClick={() => toggleStatus(status.value)}
-                  aria-pressed={active}
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
-                    active
-                      ? 'border-amber bg-amber-soft text-amber-600 dark:text-amber-400'
-                      : 'border-line bg-surface text-ink-secondary hover:border-line-hover hover:text-ink'
-                  }`}
-                >
-                  <span
-                    className={`h-1.5 w-1.5 rounded-full ${
-                      active ? 'bg-amber-500' : 'bg-ink-muted'
-                    }`}
-                    aria-hidden="true"
-                  />
-                  {status.label}
-                </button>
-              );
-            })}
-          </div>
-          <p className="mt-3 text-xs leading-relaxed text-ink-muted">
-            Pengaturan ini disimpan di <code className="font-mono">data/routing.json</code> milik monitor.
-          </p>
-        </section>
-
-        <section className="card p-4">
-          <h2 className="text-sm font-semibold text-ink">Terapkan ke opencode.json</h2>
-          <p className="mt-0.5 text-[11px] text-ink-secondary">
-            Menulis model primary sebagai default OpenCode. File lama dicadangkan otomatis.
-          </p>
-          <div className="mt-3 rounded-lg border border-line bg-canvas px-3 py-2.5">
-            <p className="text-[11px] font-medium uppercase tracking-wider text-ink-secondary">
-              Default saat ini
-            </p>
-            <p className="mt-0.5 truncate font-mono text-xs text-ink">
-              {data?.routing.appliedDefault ?? 'belum diatur dari dashboard'}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={handleApplyDefault}
-            disabled={applying || chain.length === 0}
-            className="btn-amber mt-3 inline-flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold disabled:opacity-60"
-          >
-            {applying ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-            ) : (
-              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-ink">Rantai Model</h2>
+              <p className="mt-0.5 text-[11px] text-ink-secondary">
+                Urutan dari primary ke fallback terakhir. Maksimal 3 model.
+              </p>
+            </div>
+            {chain.length < 3 && (
+              <button
+                type="button"
+                onClick={addNode}
+                className="btn-ghost inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium"
+              >
+                <Plus className="h-3 w-3" aria-hidden="true" />
+                Tambah Fallback
+              </button>
             )}
-            Jadikan Model Default
-          </button>
-          <p className="mt-2 text-xs leading-relaxed text-ink-muted">
-            Hanya tombol ini yang mengubah <code className="font-mono">opencode.json</code> global. Simpan Routing tidak menulis ke file tersebut.
-          </p>
+          </div>
+
+          {loading && chain.length === 0 ? (
+            <div className="mt-4 space-y-3">
+              {[1, 2].map((n) => (
+                <div key={n} className="h-24 animate-pulse rounded-xl border border-line bg-canvas" />
+              ))}
+            </div>
+          ) : chain.length === 0 ? (
+            <div className="mt-4 rounded-xl border border-dashed border-line bg-canvas px-4 py-8 text-center">
+              <p className="text-sm font-semibold text-ink">Belum ada rantai routing</p>
+              <p className="mt-1 text-sm leading-relaxed text-ink-secondary">
+                Tambahkan model primary untuk mulai mengatur fallback 429 dan 503.
+              </p>
+              <button
+                type="button"
+                onClick={addNode}
+                className="btn-primary mt-3 inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                Tambah Model Primary
+              </button>
+            </div>
+          ) : (
+            <ol className="mt-4 space-y-2">
+              {chain.map((node, index) => {
+                const group = providerGroups.find((item) => item.providerId === node.providerId);
+                return (
+                  <li key={`${node.providerId}-${index}`}>
+                    <div className="rounded-xl border border-line bg-canvas p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider ${
+                              index === 0
+                                ? 'bg-amber text-amber-ink'
+                                : 'bg-subtle text-ink-secondary'
+                            }`}
+                          >
+                            {index === 0 && <Target className="h-3 w-3" aria-hidden="true" />}
+                            {SLOT_LABEL[index] ?? `Fallback ${index}`}
+                          </span>
+                          {index === 0 && (
+                            <span className="text-[11px] text-ink-secondary">Model utama</span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => removeNode(index)}
+                          className="icon-btn hover:bg-rose-500/10 hover:text-rose-500"
+                          title="Hapus dari rantai"
+                          aria-label={`Hapus ${SLOT_LABEL[index] ?? 'node'}`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
+
+                      <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        <label className="block">
+                          <span className="text-[11px] font-medium uppercase tracking-wider text-ink-secondary">
+                            Provider / Akun
+                          </span>
+                          <select
+                            value={node.providerId}
+                            onChange={(event) => handleProviderChange(index, event.target.value)}
+                            className="field mt-1"
+                          >
+                            <option value="">Pilih provider</option>
+                            {providerGroups.map((item) => (
+                              <option key={item.providerId} value={item.providerId}>
+                                {item.providerName} ({item.source === 'gemini' ? 'Gemini' : 'OpenCode'})
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="block">
+                          <span className="text-[11px] font-medium uppercase tracking-wider text-ink-secondary">
+                            Model
+                          </span>
+                          <select
+                            value={node.modelKey}
+                            onChange={(event) => updateNode(index, { modelKey: event.target.value })}
+                            className="field mt-1"
+                            disabled={!group}
+                          >
+                            <option value="">Pilih model</option>
+                            {(group?.models ?? []).map((modelKey) => (
+                              <option key={modelKey} value={modelKey}>
+                                {modelKey}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+                    </div>
+                    {index < chain.length - 1 && (
+                      <div className="flex justify-center py-1 text-ink-muted" aria-hidden="true">
+                        <ArrowDown className="h-3.5 w-3.5" />
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
+          )}
         </section>
+        <div className="min-w-0 space-y-4">
+          <section className="card p-4">
+            <h2 className="text-sm font-semibold text-ink">Terapkan ke opencode.json</h2>
+            <p className="mt-0.5 text-[11px] text-ink-secondary">
+              Menulis model primary sebagai default OpenCode. File lama dicadangkan otomatis.
+            </p>
+            <div className="mt-3 rounded-lg border border-line bg-canvas px-3 py-2.5">
+              <p className="text-[11px] font-medium uppercase tracking-wider text-ink-secondary">
+                Default saat ini
+              </p>
+              <p className="mt-0.5 truncate font-mono text-xs text-ink">
+                {data?.routing.appliedDefault ?? 'belum diatur dari dashboard'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleApplyDefault}
+              disabled={applying || chain.length === 0}
+              className="btn-amber mt-3 inline-flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold disabled:opacity-60"
+            >
+              {applying ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              Jadikan Model Default
+            </button>
+            <p className="mt-2 text-xs leading-relaxed text-ink-muted">
+              Hanya tombol ini yang mengubah <code className="font-mono">opencode.json</code> global. Simpan Routing tidak menulis ke file tersebut.
+            </p>
+          </section>
+          <section className="card p-4">
+            <h2 className="text-base font-semibold text-ink">Urutan eksekusi</h2>
+            <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm text-ink-secondary">
+              <li>Coba model utama.</li>
+              <li>Jika status HTTP cocok, coba fallback berikutnya.</li>
+              <li>Berhenti saat berhasil atau seluruh model gagal.</li>
+            </ol>
+          </section>
+        </div>
       </div>
+
+      <section className="card p-4">
+        <h2 className="text-sm font-semibold text-ink">Status Pemicu Fallback</h2>
+        <p className="mt-0.5 text-[11px] text-ink-secondary">
+          Fallback dijalankan bila model sebelumnya mengembalikan status berikut.
+        </p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {TRIGGER_STATUSES.map((status) => {
+            const active = triggerStatuses.includes(status.value);
+            return (
+              <button
+                key={status.value}
+                type="button"
+                onClick={() => toggleStatus(status.value)}
+                aria-pressed={active}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+                  active
+                    ? 'border-amber bg-amber-soft text-amber-600 dark:text-amber-400'
+                    : 'border-line bg-surface text-ink-secondary hover:border-line-hover hover:text-ink'
+                }`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    active ? 'bg-amber-500' : 'bg-ink-muted'
+                  }`}
+                  aria-hidden="true"
+                />
+                {status.label}
+              </button>
+            );
+          })}
+        </div>
+        <p className="mt-3 text-xs leading-relaxed text-ink-muted">
+          Pengaturan ini disimpan di <code className="font-mono">data/routing.json</code> milik monitor.
+        </p>
+      </section>
 
       {testResult && (
         <section className="card p-4">

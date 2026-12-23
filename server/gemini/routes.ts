@@ -30,6 +30,7 @@ import {
   type FetchLike
 } from './geminiProbe.js';
 import { classifyHealthStatus, recordHealthLog } from '../history/store.js';
+import { readAgyUsage } from './agyUsage.js';
 
 const GOOGLE_OAUTH_AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const GOOGLE_USERINFO_URL = 'https://www.googleapis.com/oauth2/v2/userinfo';
@@ -529,6 +530,14 @@ export async function registerGeminiRoutes(
     stopCallbackServer();
   });
 
+  app.get('/api/gemini/local-cli-usage', { config: { cors: false } }, async (request, reply) => {
+    const loopback = ['127.0.0.1', '::1', '::ffff:127.0.0.1'];
+    if (process.env.DEPLOY_MODE === 'vps' || !loopback.includes(request.ip)) {
+      return reply.code(404).send({ error: 'Sumber CLI hanya tersedia di perangkat lokal.' });
+    }
+    return reply.header('Cache-Control', 'no-store').send(await readAgyUsage());
+  });
+
   app.get('/api/gemini/accounts', async (request, reply) => {
     try {
       const accounts = await getGeminiAccounts();
@@ -723,7 +732,7 @@ export async function registerGeminiRoutes(
     return reply.send({ success: true });
   });
 
-  app.post<{ Params: { id: string } }>(
+  app.post<{ Params: { id: string }; Querystring: { automatic?: string } }>(
     '/api/gemini/accounts/:id/refresh',
     async (request, reply) => {
       const account = await getGeminiAccountById(request.params.id);
@@ -731,8 +740,9 @@ export async function registerGeminiRoutes(
         return reply.code(404).send({ error: 'Akun Google Gemini tidak ditemukan.' });
       }
 
-      const status = await fetchGeminiQuota(account, { forceRefresh: true, fetchImpl });
-      await recordHealthLog({
+      const automatic = request.query.automatic === 'true';
+      const status = await fetchGeminiQuota(account, { forceRefresh: !automatic, maxAgeMs: 60_000, fetchImpl });
+      if (!automatic) await recordHealthLog({
         providerId: account.id,
         providerName: account.label,
         source: 'gemini',

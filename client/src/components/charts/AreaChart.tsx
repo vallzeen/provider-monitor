@@ -87,8 +87,8 @@ export const AreaChart: React.FC<AreaChartProps> = ({ data, mode, height = 240 }
       >
         <defs>
           <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="var(--accent-amber)" stopOpacity="0.28" />
-            <stop offset="100%" stopColor="var(--accent-amber)" stopOpacity="0.02" />
+            <stop offset="0%" stopColor="var(--brand)" stopOpacity="0.28" />
+            <stop offset="100%" stopColor="var(--brand)" stopOpacity="0.02" />
           </linearGradient>
         </defs>
 
@@ -114,7 +114,7 @@ export const AreaChart: React.FC<AreaChartProps> = ({ data, mode, height = 240 }
           <path
             d={line}
             fill="none"
-            stroke="var(--accent-amber)"
+            stroke="var(--brand)"
             strokeWidth="2"
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -138,7 +138,7 @@ export const AreaChart: React.FC<AreaChartProps> = ({ data, mode, height = 240 }
               cx={points[activeIndex][0]}
               cy={points[activeIndex][1]}
               r="4"
-              fill="var(--accent-amber)"
+              fill="var(--brand)"
               stroke="var(--bg-surface)"
               strokeWidth="2"
               vectorEffect="non-scaling-stroke"
@@ -165,7 +165,7 @@ export const AreaChart: React.FC<AreaChartProps> = ({ data, mode, height = 240 }
             {activePoint.label}
           </div>
           <div className="mt-0.5 flex items-center gap-1.5 text-xs font-semibold text-white">
-            <span className="h-1.5 w-1.5 rounded-full bg-amber" aria-hidden="true" />
+            <span className="h-1.5 w-1.5 rounded-full bg-brand" aria-hidden="true" />
             {mode === 'latency'
               ? formatLatency(activePoint.latencyMs)
               : `${formatNumber(activePoint.requests)} request`}

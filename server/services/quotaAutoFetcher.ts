@@ -49,14 +49,13 @@ const LIMIT_REQUEST_HEADERS = [
   'x-ratelimit-limit',
   'ratelimit-limit'
 ] as const;
-const TOKEN_HEADERS = ['x-ratelimit-remaining-tokens'] as const;
-const LIMIT_TOKEN_HEADERS = ['x-ratelimit-limit-tokens'] as const;
+const TOKEN_HEADERS = ['x-ratelimit-remaining-tokens', 'ratelimit-remaining-tokens', 'anthropic-ratelimit-tokens-remaining'] as const;
+const LIMIT_TOKEN_HEADERS = ['x-ratelimit-limit-tokens', 'ratelimit-limit-tokens', 'anthropic-ratelimit-tokens-limit'] as const;
 const CREDIT_HEADERS = [
   'x-credits-remaining',
   'x-credit-remaining',
   'x-credits-balance',
   'x-credit-balance',
-  'x-quota-remaining',
   'x-balance'
 ] as const;
 const CREDIT_UNIT_HEADERS = ['x-credits-currency', 'x-credit-currency', 'x-currency'] as const;
@@ -64,7 +63,6 @@ const CREDIT_UNIT_HEADERS = ['x-credits-currency', 'x-credit-currency', 'x-curre
 const REMAINING_KEYS = [
   'remaining_credits',
   'remaining_balance',
-  'remaining',
   'available_balance',
   'availableBalance',
   'total_balance',
@@ -130,6 +128,19 @@ const QUOTA_ENDPOINTS: readonly QuotaEndpoint[] = [
   { path: '/user/balance' }, // DeepSeek
   { path: '/v1/balance' }
 ];
+
+function fromRateLimitPayload(record: Record<string, unknown>): ProviderQuota | undefined {
+  const remainingTokens = pickNumber(record, ['remaining_tokens', 'remainingTokens', 'tokens_remaining']);
+  const limitTokens = pickNumber(record, ['limit_tokens', 'limitTokens', 'tokens_limit']);
+  const remainingRequests = pickNumber(record, ['remaining_requests', 'remainingRequests', 'requests_remaining']);
+  const limitRequests = pickNumber(record, ['limit_requests', 'limitRequests', 'requests_limit']);
+  const quota: ProviderQuota = {};
+  if (remainingTokens !== undefined && remainingTokens >= 0) quota.remainingTokens = remainingTokens;
+  if (limitTokens !== undefined && limitTokens >= 0) quota.limitTokens = limitTokens;
+  if (remainingRequests !== undefined && remainingRequests >= 0) quota.remainingRequests = remainingRequests;
+  if (limitRequests !== undefined && limitRequests >= 0) quota.limitRequests = limitRequests;
+  return Object.keys(quota).length ? quota : undefined;
+}
 
 // Mendukung angka biasa ("120", "1,234.50", "$12.5") maupun format terstruktur ("remaining=120" / "r=120").
 function parseHeaderNumber(value: string | null): number | undefined {
@@ -313,8 +324,8 @@ function fromGeneric(
   let totalCredits = total;
   let usedCredits = used;
 
-  if (remainingCredits === undefined && totalCredits !== undefined) {
-    remainingCredits = Math.max(0, totalCredits - (usedCredits ?? 0));
+  if (remainingCredits === undefined && totalCredits !== undefined && usedCredits !== undefined) {
+    remainingCredits = Math.max(0, totalCredits - usedCredits);
   }
   if (usedCredits === undefined && totalCredits !== undefined && remainingCredits !== undefined) {
     usedCredits = Math.max(0, totalCredits - remainingCredits);
@@ -366,9 +377,10 @@ function normalizePayload(
   if (oneApi) return oneApi;
 
   const generic = fromGeneric(payload, currencyHint);
-  if (generic) return generic;
+  const rateLimit = fromRateLimitPayload(payload);
+  if (generic || rateLimit) return rateLimit ? { ...generic, quota: { ...generic?.quota, ...rateLimit } } : generic;
 
-  for (const key of WRAPPER_KEYS) {
+  for (const key of [...WRAPPER_KEYS, 'limits', 'rate_limits', 'rateLimits', 'quota'] as const) {
     const nested = normalizePayload(payload[key], currencyHint, depth + 1);
     if (nested) return nested;
   }
@@ -378,7 +390,8 @@ function normalizePayload(
 
 function getOrigin(baseURL: string): string | undefined {
   try {
-    return new URL(baseURL).origin;
+    const url = new URL(baseURL);
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.origin : undefined;
   } catch {
     return undefined;
   }
@@ -394,6 +407,7 @@ async function getJson(
     const response = await fetchImpl(url, {
       method: 'GET',
       headers,
+      redirect: 'manual',
       signal: AbortSignal.timeout(timeoutMs)
     });
     const isJson = response.headers.get('content-type')?.includes('json') ?? false;
@@ -409,8 +423,7 @@ async function getJson(
 }
 
 /**
- * Mencoba seluruh endpoint kuota kandidat secara paralel dan mengembalikan
- * hasil valid pertama. `undefined` berarti tidak ada data saldo sama sekali.
+ * Reads credit, token and request data independently when the provider exposes them.
  */
 export async function fetchQuotaFromApis(
   baseURL: string,
@@ -421,19 +434,46 @@ export async function fetchQuotaFromApis(
   const origin = getOrigin(baseURL);
   if (!origin) return undefined;
 
-  const attempts = QUOTA_ENDPOINTS.map(async (endpoint) => {
+  // The per-key budget is not the account balance. Use it only when account credits are unavailable.
+  const openRouterKey = new URL(origin).hostname === 'openrouter.ai'
+    ? getJson(`${origin}/api/v1/key`, headers, fetchImpl, timeoutMs)
+    : undefined;
+
+  const basePath = new URL(baseURL).pathname.replace(/\/+$/, '');
+  const paths = new Map<string, QuotaEndpoint>();
+  if (basePath) {
+    paths.set(`${basePath}/credits`, { path: `${basePath}/credits` });
+    paths.set(`${basePath}/balance`, { path: `${basePath}/balance` });
+    paths.set(`${basePath}/limits`, { path: `${basePath}/limits` });
+  }
+  for (const endpoint of QUOTA_ENDPOINTS) paths.set(endpoint.path, endpoint);
+
+  const attempts = Array.from(paths.values(), async (endpoint) => {
     const payload = await getJson(`${origin}${endpoint.path}`, headers, fetchImpl, timeoutMs);
-    if (payload === undefined) return undefined;
     return normalizePayload(payload, endpoint.currency);
   });
 
-  const winner = await Promise.any(
-    attempts.map(async (attempt) => {
-      const result = await attempt;
-      if (!result) throw new Error('no-quota-data');
-      return result;
-    })
-  ).catch(() => undefined);
-
-  return winner;
+  const results = await Promise.all(attempts);
+  const credits = results.find((result) => result?.remainingCredits !== undefined);
+  const tokenQuota = results.find((result) => result?.quota?.remainingTokens !== undefined || result?.quota?.limitTokens !== undefined)?.quota;
+  const requestQuota = results.find((result) => result?.quota?.remainingRequests !== undefined || result?.quota?.limitRequests !== undefined)?.quota;
+  const quota = {
+    ...credits?.quota,
+    ...(tokenQuota?.remainingTokens !== undefined ? { remainingTokens: tokenQuota.remainingTokens } : {}),
+    ...(tokenQuota?.limitTokens !== undefined ? { limitTokens: tokenQuota.limitTokens } : {}),
+    ...(requestQuota?.remainingRequests !== undefined ? { remainingRequests: requestQuota.remainingRequests } : {}),
+    ...(requestQuota?.limitRequests !== undefined ? { limitRequests: requestQuota.limitRequests } : {})
+  };
+  if (credits) return { ...credits, ...(Object.keys(quota).length ? { quota } : {}) };
+  const key = await openRouterKey;
+  const keyData = isRecord(key) && isRecord(key.data) ? key.data : undefined;
+  const remaining = toNumber(keyData?.limit_remaining);
+  if (remaining === undefined) return Object.keys(quota).length ? { quota } : undefined;
+  const total = toNumber(keyData?.limit);
+  return {
+    remainingCredits: remaining,
+    ...(total === undefined ? {} : { totalCredits: total }),
+    creditUnit: 'USD',
+    ...(Object.keys(quota).length ? { quota } : {})
+  };
 }

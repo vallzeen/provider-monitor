@@ -3,6 +3,7 @@ import { Bell, CalendarRange, ChevronDown, FileJson, Menu, Search, X } from 'luc
 import type { OverviewRange } from '../types';
 
 interface TopBarProps {
+  pageLabel: string;
   onOpenMenu: () => void;
   searchQuery: string;
   onSearchChange: (value: string) => void;
@@ -24,6 +25,7 @@ const RANGE_OPTIONS: Array<{ value: OverviewRange; label: string }> = [
 ];
 
 export const TopBar: React.FC<TopBarProps> = ({
+  pageLabel,
   onOpenMenu,
   searchQuery,
   onSearchChange,
@@ -37,8 +39,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   onLogout
 }) => {
   return (
-    <header className="sticky top-0 z-20 border-b border-line bg-surface/95 backdrop-blur supports-[backdrop-filter]:bg-surface/80">
-      <div className="flex flex-wrap items-center gap-2 px-4 py-3 sm:px-6 lg:flex-nowrap lg:gap-3">
+    <header className="sticky top-0 z-20 border-b border-line bg-surface">
+      <div className="flex min-h-16 flex-wrap items-center gap-2 px-4 py-3 sm:px-6 lg:flex-nowrap lg:gap-3">
         <button
           type="button"
           onClick={onOpenMenu}
@@ -47,6 +49,12 @@ export const TopBar: React.FC<TopBarProps> = ({
         >
           <Menu className="h-5 w-5" aria-hidden="true" />
         </button>
+
+        <div className="hidden shrink-0 items-center gap-2 text-xs xl:flex">
+          <span className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">Konsol</span>
+          <span aria-hidden="true" className="text-meta">/</span>
+          <span className="font-semibold text-ink">{pageLabel}</span>
+        </div>
 
         <div className="relative min-w-0 flex-1">
           <Search
@@ -57,7 +65,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             type="search"
             value={searchQuery}
             onChange={(event) => onSearchChange(event.target.value)}
-            placeholder="Cari provider, ID model, atau error log..."
+            placeholder="Cari provider atau model…"
             aria-label="Pencarian global"
             className="field h-9 w-full pl-9 pr-9"
           />
@@ -122,9 +130,6 @@ export const TopBar: React.FC<TopBarProps> = ({
             title="Server monitor berjalan lokal di jaringan"
           >
             <span className="relative flex h-2 w-2 shrink-0">
-              {serverOnline && (
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
-              )}
               <span
                 className={`relative inline-flex h-2 w-2 rounded-full ${
                   serverOnline ? 'bg-emerald-500' : 'bg-rose-500'
@@ -141,7 +146,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               className="hidden items-center gap-1.5 rounded-lg border border-line bg-canvas px-2.5 py-1.5 xl:inline-flex"
               title="Sumber konfigurasi OpenCode yang dipantau"
             >
-              <FileJson className="h-3.5 w-3.5 shrink-0 text-amber" aria-hidden="true" />
+              <FileJson className="h-3.5 w-3.5 shrink-0 text-brand" aria-hidden="true" />
               <span className="whitespace-nowrap font-mono text-[11px] font-medium text-ink-secondary">
                 {configLabel}
               </span>

@@ -41,6 +41,33 @@ describe('inspectQuotaHeaders', () => {
 });
 
 describe('fetchQuotaFromApis', () => {
+  it('combines independent credit and token responses on the configured base path', async () => {
+    const mockFetch: FetchLike = async (url, init) => {
+      assert.equal(new URL(url).origin, 'https://relay.example.com');
+      assert.equal(init.redirect, 'manual');
+      if (url.endsWith('/tenant/v1/credits')) return jsonResponse({ remaining_credits: 7 });
+      if (url.endsWith('/tenant/v1/limits')) {
+        return jsonResponse({ limits: { remaining_tokens: 0, limit_tokens: 50000 } });
+      }
+      return jsonResponse({}, 404);
+    };
+    const result = await fetchQuotaFromApis('https://relay.example.com/tenant/v1', {}, mockFetch);
+    assert.equal(result?.remainingCredits, 7);
+    assert.deepEqual(result?.quota, { remainingTokens: 0, limitTokens: 50000 });
+  });
+
+  it('uses the documented OpenRouter per-key remainder if account credits are unavailable', async () => {
+    const mockFetch: FetchLike = async (url) => url === 'https://openrouter.ai/api/v1/key'
+      ? jsonResponse({ data: { limit: 10, limit_remaining: 2.5, usage: 123 } })
+      : jsonResponse({}, 403);
+    const result = await fetchQuotaFromApis('https://openrouter.ai/api/v1', {}, mockFetch);
+    assert.deepEqual(result, { remainingCredits: 2.5, totalCredits: 10, creditUnit: 'USD' });
+  });
+
+  it('does not report a full balance from a limit with no usage or remaining field', async () => {
+    const mockFetch: FetchLike = async () => jsonResponse({ data: { total_credits: 25 } });
+    assert.equal(await fetchQuotaFromApis('https://relay.example.com/v1', {}, mockFetch), undefined);
+  });
   it('membaca saldo OpenRouter dari /v1/credits', async () => {
     const mockFetch: FetchLike = async (url) => {
       if (url === 'https://openrouter.ai/v1/credits') {

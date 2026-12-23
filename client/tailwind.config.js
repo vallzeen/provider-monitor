@@ -25,6 +25,8 @@ export default {
         'ink-secondary': 'rgb(var(--text-secondary-rgb) / <alpha-value>)',
         'ink-muted': 'rgb(var(--text-muted-rgb) / <alpha-value>)',
         meta: 'rgb(var(--text-meta-rgb) / <alpha-value>)',
+        brand: 'rgb(var(--brand-rgb) / <alpha-value>)',
+        'brand-soft': 'rgb(var(--brand-soft-rgb) / <alpha-value>)',
         sidebar: {
           DEFAULT: 'rgb(var(--sidebar-bg-rgb) / <alpha-value>)',
           active: 'rgb(var(--sidebar-active-rgb) / <alpha-value>)',
@@ -107,6 +109,7 @@ export default {
       },
       fontFamily: {
         sans: [
+          'Inter Variable',
           'Inter',
           'ui-sans-serif',
           'system-ui',

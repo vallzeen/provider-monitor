@@ -167,7 +167,7 @@ interface QuotaBarProps {
   variant: QuotaVariant;
 }
 
-const QuotaBar: React.FC<QuotaBarProps> = ({ label, window, variant }) => {
+export const QuotaBar: React.FC<QuotaBarProps> = ({ label, window, variant }) => {
   const remaining = Math.max(0, Math.min(100, Math.round(window.remainingPercent)));
   const used = 100 - remaining;
   const tone = quotaTone(remaining);
@@ -218,7 +218,7 @@ const QuotaEmpty: React.FC<{ label: string }> = ({ label }) => (
       className="mt-1.5 h-2 rounded-full border border-dashed border-line"
       aria-hidden="true"
     />
-    <p className="mt-1 font-mono text-[11px] leading-relaxed text-ink-muted">Belum tersedia</p>
+    <p className="mt-1 font-mono text-[11px] leading-relaxed text-ink-muted">Belum tersedia dari API akun ini</p>
   </div>
 );
 

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Archive,
   CheckCircle2,
@@ -51,6 +51,8 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ onUnauthorized, onToast,
   const [validation, setValidation] = useState<{ valid: boolean; error?: string } | null>(null);
   const [pendingAction, setPendingAction] = useState<PendingAction>(null);
   const [restoreName, setRestoreName] = useState<string | null>(null);
+  const lineNumbers = useRef<HTMLDivElement>(null);
+  const lineCount = content.split('\n').length;
 
   const loadConfig = useCallback(async () => {
     setLoading(true);
@@ -208,8 +210,8 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ onUnauthorized, onToast,
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="label-caps">Konfigurasi Global</p>
-          <h1 className="mt-1 text-xl font-semibold tracking-tight text-ink">Config &amp; Sync</h1>
+          <p className="label-caps">Konfigurasi Lokal</p>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-ink">Config &amp; Sync</h1>
           <p className="mt-1 text-sm leading-relaxed text-ink-secondary">
             Edit dan sinkronkan <code className="font-mono">opencode.json</code>. Setiap penulisan membuat backup otomatis.
           </p>
@@ -217,29 +219,29 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ onUnauthorized, onToast,
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={handleExport}
-            disabled={exporting}
-            className="btn-secondary inline-flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold disabled:opacity-60"
+            onClick={handleValidate}
+            disabled={validating || loading}
+            className="btn-secondary inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-semibold disabled:opacity-60"
           >
-            {exporting ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+            {validating ? (
+              <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
             ) : (
-              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
             )}
-            Export JSON
+            Validasi JSON
           </button>
           <button
             type="button"
-            onClick={handleCreateBackup}
-            disabled={backingUp}
-            className="btn-secondary inline-flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold disabled:opacity-60"
+            onClick={() => setPendingAction('save')}
+            disabled={saving || loading || !dirty}
+            className="btn-primary inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[11px] font-semibold disabled:opacity-50"
           >
-            {backingUp ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+            {saving ? (
+              <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
             ) : (
-              <Archive className="h-3.5 w-3.5" aria-hidden="true" />
+              <Save className="h-3.5 w-3.5" aria-hidden="true" />
             )}
-            Backup Sekarang
+            Sync Sekarang
           </button>
         </div>
       </div>
@@ -257,46 +259,22 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ onUnauthorized, onToast,
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,0.63fr)_minmax(0,0.37fr)]">
         <section className="card flex min-h-[420px] flex-col overflow-hidden">
           <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
             <div className="flex items-center gap-2">
-              <FileJson className="h-4 w-4 text-amber-500" aria-hidden="true" />
-              <h2 className="text-sm font-semibold text-ink">Editor JSON</h2>
+              <FileJson className="h-4 w-4 text-brand" aria-hidden="true" />
+              <div>
+                <h2 className="text-base font-semibold text-ink">Editor konfigurasi</h2>
+                <p className="mt-0.5 text-xs text-ink-muted">Tinjau perubahan sebelum menulis ke file lokal.</p>
+              </div>
               {dirty && (
                 <span className="rounded-full bg-amber-soft px-2 py-0.5 text-[11px] font-medium text-amber-600 dark:text-amber-400">
                   belum disimpan
                 </span>
               )}
             </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={handleValidate}
-                disabled={validating || loading}
-                className="btn-ghost inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-semibold disabled:opacity-60"
-              >
-                {validating ? (
-                  <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
-                ) : (
-                  <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                )}
-                Validasi JSON
-              </button>
-              <button
-                type="button"
-                onClick={() => setPendingAction('save')}
-                disabled={saving || loading || !dirty}
-                className="btn-primary inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[11px] font-semibold disabled:opacity-50"
-              >
-                {saving ? (
-                  <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Save className="h-3.5 w-3.5" aria-hidden="true" />
-                )}
-                Sync Sekarang
-              </button>
-            </div>
+
           </header>
 
           {validation && (
@@ -311,7 +289,10 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ onUnauthorized, onToast,
             </div>
           )}
 
-          <div className="relative min-h-0 flex-1">
+          <div className="m-4 min-h-0 overflow-hidden rounded-lg border border-line bg-canvas">
+            <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-2 font-mono text-[11px] text-ink-muted">
+              <span>OPENCODE.JSON</span><span>UTF-8 · JSON</span>
+            </div>
             {loading && !view ? (
               <div className="space-y-2 p-4">
                 {[1, 2, 3, 4, 5, 6].map((n) => (
@@ -319,6 +300,10 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ onUnauthorized, onToast,
                 ))}
               </div>
             ) : (
+              <div className="flex h-[390px] min-w-0">
+              <div ref={lineNumbers} aria-hidden="true" className="w-11 shrink-0 select-none overflow-hidden border-r border-line bg-subtle px-2 py-3 text-right font-mono text-xs leading-[22px] text-ink-muted">
+                {Array.from({ length: lineCount }, (_, index) => <div key={index}>{index + 1}</div>)}
+              </div>
               <textarea
                 value={content}
                 onChange={(event) => {
@@ -326,26 +311,46 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ onUnauthorized, onToast,
                   setValidation(null);
                 }}
                 spellCheck={false}
+                wrap="off"
+                onScroll={(event) => {
+                  if (lineNumbers.current) lineNumbers.current.scrollTop = event.currentTarget.scrollTop;
+                }}
                 aria-label="Isi opencode.json"
-                className="scrollbar-thin h-full min-h-[340px] w-full resize-none border-0 bg-canvas px-4 py-3 font-mono text-[12px] leading-relaxed text-ink outline-none focus:ring-0"
+                className="scrollbar-thin h-full w-full min-w-0 resize-none border-0 bg-canvas px-3 py-3 font-mono text-xs leading-[22px] text-ink focus-visible:outline-offset-[-2px]"
               />
+              </div>
             )}
           </div>
 
           <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-line bg-canvas px-4 py-2 text-[11px] text-ink-secondary">
             <span className="font-mono">
-              {content.split('\n').length} baris · {formatBytes(new Blob([content]).size)}
+              {lineCount} baris · {formatBytes(new Blob([content]).size)}
             </span>
             <span>
               {view?.updatedAt ? `Terakhir diubah ${formatRelative(view.updatedAt)}` : 'Belum ada file'}
             </span>
           </footer>
+          <div className="flex flex-wrap justify-end gap-2 px-4 py-3">
+            <button type="button" disabled={loading} onClick={async () => {
+              try {
+                await copyToClipboard(content);
+                onToast('JSON disalin', 'success');
+              } catch {
+                onToast('Gagal menyalin JSON', 'error');
+              }
+            }} className="btn-secondary inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold disabled:opacity-60">
+              <Copy className="h-3.5 w-3.5" aria-hidden="true" /> Salin JSON
+            </button>
+            <button type="button" onClick={handleExport} disabled={exporting} className="btn-secondary inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold disabled:opacity-60">
+              <Download className="h-3.5 w-3.5" aria-hidden="true" /> Ekspor JSON
+            </button>
+          </div>
         </section>
 
         <div className="space-y-4">
           <section className="card p-4">
             <div className="flex items-center gap-2">
-              <FolderOpen className="h-4 w-4 text-amber-500" aria-hidden="true" />
+              <FolderOpen className="h-4 w-4 text-brand" aria-hidden="true" />
               <h2 className="text-sm font-semibold text-ink">Lokasi Konfigurasi</h2>
             </div>
             <div className="mt-3 rounded-lg border border-line bg-canvas px-3 py-2">
@@ -377,19 +382,19 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ onUnauthorized, onToast,
                 </dd>
               </div>
             </dl>
-            <p className="mt-3 flex items-start gap-1.5 text-xs leading-relaxed text-ink-muted">
-              <CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0 text-emerald-500" aria-hidden="true" />
-              API key mentah tidak pernah ditulis ke opencode.json. Nilai rahasia memakai referensi <code className="font-mono">{'{env:VAR}'}</code>.
-            </p>
           </section>
 
           <section className="card p-4">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <UploadCloud className="h-4 w-4 text-amber-500" aria-hidden="true" />
+                <UploadCloud className="h-4 w-4 text-brand" aria-hidden="true" />
                 <h2 className="text-sm font-semibold text-ink">Riwayat Backup</h2>
               </div>
-              <span className="font-mono text-[11px] text-ink-secondary">{backups.length} file</span>
+              <button type="button" onClick={handleCreateBackup} disabled={backingUp}
+                className="btn-secondary inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold disabled:opacity-60">
+                {backingUp ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <Archive className="h-3.5 w-3.5" aria-hidden="true" />}
+                Buat Cadangan
+              </button>
             </div>
             {backups.length === 0 ? (
               <p className="mt-3 rounded-lg border border-dashed border-line bg-canvas px-3 py-5 text-center text-[11px] text-ink-secondary">
@@ -426,20 +431,17 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ onUnauthorized, onToast,
             )}
           </section>
 
-          <section className="card p-4">
-            <div className="flex items-center gap-2">
-              <Copy className="h-4 w-4 text-amber-500" aria-hidden="true" />
-              <h2 className="text-sm font-semibold text-ink">Panduan Singkat</h2>
-            </div>
-            <ol className="mt-2 list-decimal space-y-1.5 pl-4 text-[11px] leading-relaxed text-ink-secondary">
-              <li>Edit JSON di panel kiri, lalu tekan Validasi JSON.</li>
-              <li>Sync Sekarang menulis file global dan membuat backup otomatis.</li>
-              <li>Gunakan Pulihkan untuk kembali ke versi backup tertentu.</li>
-              <li>Export JSON mengunduh salinan tanpa mengubah file asli.</li>
-            </ol>
-          </section>
+
         </div>
       </div>
+
+      <aside className="badge-online flex items-start gap-3 rounded-xl p-4">
+        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+        <div>
+          <p className="text-sm font-semibold">Kredensial tetap di environment</p>
+          <p className="mt-1 text-xs">Gunakan referensi <code className="font-mono">{'{env:VAR}'}</code> untuk API key di opencode.json.</p>
+        </div>
+      </aside>
 
       <ConfirmDialog
         open={pendingAction === 'save'}

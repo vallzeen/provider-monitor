@@ -27,7 +27,7 @@ function buildPath(values: number[], width: number, height: number): string {
 
 export const Sparkline: React.FC<SparklineProps> = ({
   data,
-  stroke = 'var(--accent-amber)',
+  stroke = 'var(--brand)',
   height = 30,
   className = 'h-8 w-24',
   showDot = true

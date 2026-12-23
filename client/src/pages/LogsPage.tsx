@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
+  CircleAlert,
+  CircleCheck,
   Filter,
   RefreshCw,
   Search,
@@ -17,6 +19,7 @@ import { UnauthorizedError, clearHealthLogs, fetchHealthLogs } from '../lib/api'
 import { formatDateTime, formatLatency, statusLabel, statusTone } from '../lib/format';
 import { StatusBadge } from '../components/StatusBadge';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { SummaryCards } from '../components/SummaryCards';
 
 interface LogsPageProps {
   initialStatus?: HealthLogStatus | 'all';
@@ -28,7 +31,7 @@ type StatusFilter = HealthLogStatus | 'all';
 type SourceFilter = HealthLogSource | 'all';
 
 const STATUS_FILTERS: Array<{ value: StatusFilter; label: string }> = [
-  { value: 'all', label: 'Semua' },
+  { value: 'all', label: 'Semua status' },
   { value: 'online', label: 'Online' },
   { value: 'rate_limit', label: '429' },
   { value: 'unavailable', label: '503' },
@@ -40,6 +43,7 @@ export const LogsPage: React.FC<LogsPageProps> = ({ initialStatus = 'all', onUna
   const [source, setSource] = useState<SourceFilter>('all');
   const [providerId, setProviderId] = useState('');
   const [query, setQuery] = useState('');
+  const [oldestFirst, setOldestFirst] = useState(false);
   const [response, setResponse] = useState<HealthLogListResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -76,16 +80,16 @@ export const LogsPage: React.FC<LogsPageProps> = ({ initialStatus = 'all', onUna
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    if (!needle) return logs;
-    return logs.filter(
+    const matches = needle ? logs.filter(
       (log) =>
         log.providerName.toLowerCase().includes(needle) ||
         log.providerId.toLowerCase().includes(needle) ||
         log.modelId?.toLowerCase().includes(needle) ||
         log.message?.toLowerCase().includes(needle) ||
         String(log.httpStatus ?? '').includes(needle)
-    );
-  }, [logs, query]);
+    ) : logs;
+    return oldestFirst ? [...matches].reverse() : matches;
+  }, [logs, oldestFirst, query]);
 
   const counts = useMemo(() => {
     const map: Record<string, number> = {};
@@ -119,9 +123,9 @@ export const LogsPage: React.FC<LogsPageProps> = ({ initialStatus = 'all', onUna
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="label-caps">Riwayat Pemeriksaan</p>
-          <h1 className="mt-1 text-xl font-semibold tracking-tight text-ink">Health Logs</h1>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-ink">Health Logs</h1>
           <p className="mt-1 text-sm leading-relaxed text-ink-secondary">
-            {response ? `${response.total} log tersimpan` : 'Memuat riwayat...'} · setiap health check dan uji model tercatat otomatis.
+            Telusuri health check, pengujian endpoint, dan respons model dari seluruh provider.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -146,14 +150,20 @@ export const LogsPage: React.FC<LogsPageProps> = ({ initialStatus = 'all', onUna
         </div>
       </div>
 
+      <SummaryCards items={[
+        { label: 'Log Ditemukan', description: 'Pemeriksaan dan pengujian sesuai filter', count: response?.total ?? null, icon: Activity },
+        { label: 'Berhasil', description: 'Koneksi berhasil dari log yang dimuat', count: response ? counts.online ?? 0 : null, icon: CircleCheck },
+        { label: 'Error', description: 'Koneksi gagal dari log yang dimuat', count: response ? logs.length - (counts.online ?? 0) : null, icon: CircleAlert }
+      ]} />
+
       {error && (
         <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-600 dark:text-rose-300">
           {error}
         </div>
       )}
 
-      <section className="card p-3">
-        <div className="flex flex-wrap items-center gap-2">
+      <section className="card overflow-hidden" aria-label="Riwayat pemeriksaan">
+        <div className="flex flex-wrap items-center gap-2 border-b border-line p-3">
           <div className="relative min-w-[220px] flex-1">
             <Search
               className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted"
@@ -167,30 +177,6 @@ export const LogsPage: React.FC<LogsPageProps> = ({ initialStatus = 'all', onUna
               aria-label="Cari log"
               className="field h-8 pl-9 text-xs"
             />
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Filter status log">
-            {STATUS_FILTERS.map((item) => {
-              const active = status === item.value;
-              const count =
-                item.value === 'all' ? logs.length : counts[item.value] ?? 0;
-              return (
-                <button
-                  key={item.value}
-                  type="button"
-                  onClick={() => setStatus(item.value)}
-                  aria-pressed={active}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-medium transition ${
-                    active
-                      ? 'bg-canvas text-ink shadow-card ring-1 ring-line'
-                      : 'text-ink-secondary hover:bg-subtle hover:text-ink'
-                  }`}
-                >
-                  {item.label}
-                  <span className="font-mono text-[11px] text-ink-muted">{count}</span>
-                </button>
-              );
-            })}
           </div>
 
           <label className="inline-flex items-center gap-1.5">
@@ -210,6 +196,11 @@ export const LogsPage: React.FC<LogsPageProps> = ({ initialStatus = 'all', onUna
             </select>
           </label>
 
+          <select aria-label="Filter status log" className="field h-8 w-auto py-0 text-xs" value={status}
+            onChange={(event) => setStatus(event.target.value as StatusFilter)}>
+            {STATUS_FILTERS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+          </select>
+
           <label className="inline-flex items-center gap-1.5">
             <span className="sr-only">Filter sumber</span>
             <select
@@ -222,10 +213,12 @@ export const LogsPage: React.FC<LogsPageProps> = ({ initialStatus = 'all', onUna
               <option value="gemini">Gemini</option>
             </select>
           </label>
+          <select aria-label="Urutkan log" className="field h-8 w-auto py-0 text-xs" value={oldestFirst ? 'oldest' : 'newest'}
+            onChange={(event) => setOldestFirst(event.target.value === 'oldest')}>
+            <option value="newest">Terbaru terlebih dahulu</option>
+            <option value="oldest">Terlama terlebih dahulu</option>
+          </select>
         </div>
-      </section>
-
-      <section className="card overflow-hidden">
         {loading && logs.length === 0 ? (
           <div className="space-y-2 p-4">
             {[1, 2, 3, 4, 5].map((n) => (
@@ -234,7 +227,7 @@ export const LogsPage: React.FC<LogsPageProps> = ({ initialStatus = 'all', onUna
           </div>
         ) : filtered.length === 0 ? (
           <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
-            <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-soft text-amber-500">
+            <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-brand-soft text-brand">
               <Activity className="h-5 w-5" aria-hidden="true" />
             </span>
             <h2 className="mt-3 text-sm font-semibold text-ink">
@@ -249,7 +242,7 @@ export const LogsPage: React.FC<LogsPageProps> = ({ initialStatus = 'all', onUna
         ) : (
           <div className="overflow-x-auto">
             <table className="data-table w-full min-w-[880px] text-left text-xs">
-              <thead>
+              <thead className="bg-subtle">
                 <tr>
                   <th scope="col">Waktu</th>
                   <th scope="col">Provider</th>
@@ -263,7 +256,7 @@ export const LogsPage: React.FC<LogsPageProps> = ({ initialStatus = 'all', onUna
               </thead>
               <tbody>
                 {filtered.map((log) => (
-                  <tr key={log.id}>
+                  <tr key={log.id} className="even:bg-canvas">
                     <td className="whitespace-nowrap font-mono text-meta">
                       {formatDateTime(log.timestamp)}
                     </td>

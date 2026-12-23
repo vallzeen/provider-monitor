@@ -62,4 +62,10 @@ Server default berjalan di `http://127.0.0.1:4090`.
 
 ## Data Runtime
 
+Saat dashboard terlihat, status provider diperiksa setiap menit melalui cache server yang berlaku lima menit. Halaman Google Gemini juga memperbarui kuota tiap menit dan berhenti saat tab tersembunyi. Tombol refresh manual meminta pemeriksaan langsung.
+
+Saldo dan batas token/request diambil dari endpoint billing atau kuota dan header respons yang memang disediakan provider. Kuota mingguan Gemini ditampilkan jika Google melaporkan data untuk periode tersebut. Data yang tidak dilaporkan terlihat sebagai belum tersedia.
+
+Jika API akun tidak mengirim kuota mingguan Gemini, dashboard lokal juga dapat menampilkan sesi CLI Antigravity melalui `agy usage --json`. Nilainya tampil di panel tersendiri karena sesi CLI bisa memakai akun Google yang berbeda. Jika CLI terpasang di lokasi lain, isi `ANTIGRAVITY_CLI_PATH` dengan path absolut executable.
+
 File runtime di folder `data/` (`health-history.json`, `gemini-accounts.json`, `provider-meta.json`, `free-chinese-providers.json`, `routing.json`, dan `config-backups/`) diabaikan oleh `.gitignore` agar kredensial dan data lokal tidak ikut tersimpan di repositori.

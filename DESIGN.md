@@ -1,5 +1,17 @@
 # Desain: OpenCode Provider Monitor
 
+Revisi Jinjer memakai palet Signal Console pada delapan halaman. Tema terang
+memakai kanvas `#F5F6FA`, kartu putih, teks utama `#10172D`, dan garis kartu
+`#7B8AA3`. Tema gelap memakai kanvas `#11162A` dan kartu `#192139`. Aksen
+antarmuka dan grafik memakai ungu. Amber tetap menandai peringatan.
+
+Inter Variable disertakan dalam build. Sidebar desktop berukuran 224px atau
+72px, dengan ikon dan logo pada posisi yang sama di kedua ukuran. Overview
+memakai banner ungu, dan logo berbentuk chip dengan empat koneksi simetris.
+Rincian palet amber dan ukuran 260px di bawah menggambarkan desain awal.
+
+## Desain awal
+
 Dashboard operator untuk memantau kesehatan provider OpenCode dan Google Gemini.
 Bahasa visualnya executive: sidebar gelap permanen, kanvas kerja terang atau
 gelap, aksen amber tunggal, dan data teknis yang dipindai cepat.
