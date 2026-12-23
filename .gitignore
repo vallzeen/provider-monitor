@@ -10,3 +10,17 @@ data/provider-meta.json
 data/free-chinese-providers.json
 data/routing.json
 data/config-backups/
+
+# Rahasia & kredensial
+.env.*
+!.env.example
+*.keystore
+google-services.json
+serviceAccount*.json
+
+# Hasil build & cache IDE
+build/
+.gradle/
+.idea/
+.vscode/
+.vs/
