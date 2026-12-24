@@ -1,3 +1,5 @@
+Provider Monitor is a self-hosted dashboard for monitoring the health, latency, and quotas of AI providers and Google Gemini accounts. It is built with Fastify, Vite, and TypeScript.
+
 # OpenCode Provider Monitor
 
 Dashboard lokal/self-hosted untuk memantau kesehatan, latensi, kuota, dan konfigurasi provider **OpenCode** (`opencode.json` + `.env`) serta akun **Google Gemini**.
