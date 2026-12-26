@@ -1,8 +1,11 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import type { FastifyInstance } from 'fastify';
+import { posix } from 'node:path';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 
 const SESSION_COOKIE = 'oc_session';
 const SESSION_TTL_SECONDS = 60 * 60 * 24;
+const PUBLIC_ROUTES = new Set(['/api/health', '/api/auth/login']);
+const MAX_DECODE_PASSES = 10;
 
 function createSessionToken(password: string, expiresAt: number): string {
   const payload = String(expiresAt);
@@ -47,18 +50,38 @@ export function createSessionCookie(password: string): { value: string; maxAge: 
   };
 }
 
+/** Bentuk kanonik path untuk klasifikasi; undefined jika encoding terlalu dalam. */
+export function normalizePath(url: string): string | undefined {
+  let path = url.split('?', 1)[0] ?? url;
+  for (let pass = 0; pass < MAX_DECODE_PASSES; pass += 1) {
+    const decoded = path.replace(/%([0-9a-f]{2})/gi, (_match, hex: string) =>
+      String.fromCharCode(Number.parseInt(hex, 16))
+    );
+    if (decoded === path) {
+      return posix.normalize(`/${path.replace(/\\/g, '/')}`).toLowerCase();
+    }
+    path = decoded;
+  }
+  return undefined;
+}
+
+function isApiPath(path: string): boolean {
+  return path === '/api' || path.startsWith('/api/');
+}
+
+function requiresSession(request: FastifyRequest): boolean {
+  const route = request.routeOptions.url;
+  // Pengecualian hanya berdasarkan route yang cocok, bukan teks URL.
+  if (route !== undefined && PUBLIC_ROUTES.has(route)) return false;
+  if (route !== undefined && isApiPath(route)) return true;
+
+  const path = normalizePath(request.url);
+  return path === undefined || isApiPath(path);
+}
+
 export async function registerAuthMiddleware(app: FastifyInstance): Promise<void> {
   app.addHook('onRequest', async (request, reply) => {
-    if (process.env.DEPLOY_MODE !== 'vps') {
-      return;
-    }
-
-    const path = request.url.split('?', 1)[0] ?? request.url;
-    if (!path.startsWith('/api/')) {
-      return;
-    }
-
-    if (path === '/api/health' || path === '/api/auth/login') {
+    if (process.env.DEPLOY_MODE !== 'vps' || !requiresSession(request)) {
       return;
     }
 
