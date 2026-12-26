@@ -16,7 +16,7 @@ Dashboard lokal/self-hosted untuk memantau kesehatan, latensi, kuota, dan konfig
 
 ## Prasyarat
 
-- Node.js 20+ (disarankan Node.js 22+)
+- Node.js 22+
 - File konfigurasi OpenCode di `~/.config/opencode/opencode.json` (atau direktori khusus melalui `OPENCODE_CONFIG_DIR`)
 
 ## Instalasi & Menjalankan
