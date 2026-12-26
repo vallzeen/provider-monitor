@@ -1,75 +1,107 @@
-Provider Monitor is a self-hosted dashboard for monitoring the health, latency, and quotas of AI providers and Google Gemini accounts. It is built with Fastify, Vite, and TypeScript.
+# Provider Monitor
 
-# OpenCode Provider Monitor
+A self-hosted dashboard for monitoring the health, latency, and quotas of [OpenCode](https://opencode.ai) AI providers and Google Gemini accounts.
 
-Dashboard lokal/self-hosted untuk memantau kesehatan, latensi, kuota, dan konfigurasi provider **OpenCode** (`opencode.json` + `.env`) serta akun **Google Gemini**.
+![Provider Monitor overview page showing demo data](docs/assets/screenshot.png)
 
-## Fitur Utama
+*Screenshot uses demo data. The dashboard interface is currently in Indonesian.*
 
-- **Overview & Health Logs:** KPI ringkas, grafik latensi/permintaan, distribusi model, serta riwayat health check & uji model persisten.
-- **OpenCode Providers:** CRUD provider OpenCode V2 (`aisdk:...` & `modelID`), uji koneksi, auto-discovery saldo/kuota multi-strategi (billing API, One-API/New-API, OpenRouter/SiliconFlow/DeepSeek/Moonshot, dan HTTP rate-limit headers), serta modal daftar model dengan uji pesan langsung.
-- **Free Chinese Provider:** halaman kurasi khusus yang mengambil langsung dari daftar `OpenCode Providers` (dengan pencarian cepat & deteksi otomatis kandidat China/Free), tersimpan persisten secara lokal.
-- **Google Gemini:** pemantauan akun OAuth/manual dengan dual progress bar **5h Limit** & **Weekly Limit** untuk kelompok model **Gemini** dan **Claude & GPT**.
-- **Model Playground:** perbandingan 2–4 model secara paralel dengan fallback otomatis `/responses` dan auto-retry `stream: true` untuk provider khusus streaming (SSE).
-- **Routing & Fallbacks + Config & Sync:** manajemen rantai fallback, editor `opencode.json` dengan validasi, backup otomatis, dan restore.
-- **Dual Theme (Dark & Bright Mode):** sidebar gelap permanen yang dapat diciutkan (`260px` ↔ `72px`) dengan transisi halus.
+## Features
 
-## Prasyarat
+- **Overview and health logs:** key metrics, latency and request charts, model distribution, and a persistent history of health checks and model tests.
+- **OpenCode providers:** create, edit, and delete OpenCode V2 providers, test connections, send test messages to individual models, and detect balances or quotas from billing APIs and rate-limit headers.
+- **Free Chinese providers:** a curated list built from your OpenCode providers, with search and automatic candidate detection.
+- **Google Gemini:** track OAuth or manually added accounts, with 5-hour and weekly limits for the Gemini and Claude & GPT model groups.
+- **Model playground:** compare 2–4 models in parallel, with automatic `/responses` fallback and a streaming retry for streaming-only providers.
+- **Routing and configuration:** manage fallback chains and edit `opencode.json` with validation, automatic backups, and restore.
+- **Dark and bright themes:** switchable themes with a collapsible sidebar.
 
-- Node.js 20+ (disarankan Node.js 22+)
-- File konfigurasi OpenCode di `~/.config/opencode/opencode.json` (atau direktori khusus melalui `OPENCODE_CONFIG_DIR`)
+## Tech Stack
 
-## Instalasi & Menjalankan
+- **Server:** [Fastify](https://fastify.dev) on Node.js
+- **Client:** React and Tailwind CSS, built with [Vite](https://vite.dev)
+- **Language:** [TypeScript](https://www.typescriptlang.org) throughout
+
+## Getting Started
+
+### Prerequisites
+
+- Node.js 22 or later
+- An OpenCode configuration at `~/.config/opencode/opencode.json`, or in the directory set by `OPENCODE_CONFIG_DIR`
+
+### Installation
 
 ```bash
-npm install
+git clone https://github.com/vallzeen/provider-monitor.git
+cd provider-monitor
+npm ci
+cp .env.example .env
 ```
 
-### Mode Pengembangan
-Jalankan backend dan frontend secara terpisah:
+Edit `.env` as needed. See [Environment Variables](#environment-variables).
+
+### Development
+
+Run the server and client in separate terminals:
 
 ```bash
 npm run dev:server
-npm run dev:client
+npx vite client
 ```
 
-### Mode Produksi
+Open `http://localhost:5173`. The Vite dev server proxies `/api` to `http://127.0.0.1:4090`.
+
+### Production
+
 ```bash
 npm run build
 npm start
 ```
 
-Server default berjalan di `http://127.0.0.1:4090`.
+The dashboard is served at `http://127.0.0.1:4090` by default.
 
-## Script Tersedia
+For more detail in Indonesian, see the [development guide](docs/development-id.md). To contribute, see [CONTRIBUTING.md](CONTRIBUTING.md). For security guidance, see [SECURITY.md](SECURITY.md).
 
-| Perintah | Deskripsi |
+## Scripts
+
+| Command | Description |
 | --- | --- |
-| `npm run dev:server` | Jalankan server Fastify dengan watch mode (`tsx watch`) |
-| `npm run dev:client` | Jalankan dev server Vite untuk frontend |
-| `npm run build` | Build produksi frontend (`dist/client`) dan backend (`dist/server`) |
-| `npm start` | Jalankan server produksi dari `dist/` |
-| `npm run typecheck` | Pemeriksaan TypeScript untuk client & server (`tsc --noEmit`) |
-| `npm test` | Jalankan seluruh unit test server (`node:test` via `tsx`) |
+| `npm run dev:server` | Start the Fastify server in watch mode |
+| `npm run build` | Build the client (`dist/client`) and server (`dist/server`) |
+| `npm start` | Run the production server from `dist/` |
+| `npm run typecheck` | Type-check the client and server |
+| `npm test` | Run the server unit tests |
 
-## Variabel Lingkungan (`.env`)
+## Environment Variables
 
-| Variabel | Default | Keterangan |
+Set these in `.env` at the project root.
+
+| Variable | Default | Description |
 | --- | --- | --- |
-| `PORT` | `4090` | Port HTTP server |
-| `HOST` | `127.0.0.1` | Host bind server |
-| `OPENCODE_CONFIG_DIR` | `~/.config/opencode` | Lokasi `opencode.json` dan `.env` provider |
-| `DEPLOY_MODE` | `local` | Set `vps` untuk mengaktifkan autentikasi sesi & proteksi SSRF |
-| `DASHBOARD_PASSWORD` | - | Password login dashboard saat `DEPLOY_MODE=vps` |
-| `GEMINI_OAUTH_CLIENT_ID` | - | Client ID OAuth Google; wajib untuk login dan refresh token Gemini |
-| `GEMINI_OAUTH_CLIENT_SECRET` | - | Client secret OAuth Google; wajib untuk login dan refresh token Gemini |
+| `PORT` | `4090` | HTTP server port |
+| `HOST` | `127.0.0.1` | Address the server binds to |
+| `OPENCODE_CONFIG_DIR` | `~/.config/opencode` | Directory containing the OpenCode `opencode.json` and provider `.env` |
+| `DEPLOY_MODE` | `local` | Set to `vps` to enable session authentication and SSRF protection |
+| `DASHBOARD_PASSWORD` | None | Dashboard password; required when `DEPLOY_MODE=vps` |
+| `GEMINI_OAUTH_CLIENT_ID` | None | Google OAuth client ID; required for Gemini sign-in and token refresh |
+| `GEMINI_OAUTH_CLIENT_SECRET` | None | Google OAuth client secret; required for Gemini sign-in and token refresh |
+| `ANTIGRAVITY_CLI_PATH` | Auto-detected | Absolute path to the Antigravity CLI, if installed in a non-default location |
 
-## Data Runtime
+## Runtime Data
 
-Saat dashboard terlihat, status provider diperiksa setiap menit melalui cache server yang berlaku lima menit. Halaman Google Gemini juga memperbarui kuota tiap menit dan berhenti saat tab tersembunyi. Tombol refresh manual meminta pemeriksaan langsung.
+The server stores its state as JSON files in `data/`:
 
-Saldo dan batas token/request diambil dari endpoint billing atau kuota dan header respons yang memang disediakan provider. Kuota mingguan Gemini ditampilkan jika Google melaporkan data untuk periode tersebut. Data yang tidak dilaporkan terlihat sebagai belum tersedia.
+| Path | Contents |
+| --- | --- |
+| `health-history.json` | Health check and model test history |
+| `gemini-accounts.json` | Gemini accounts and their OAuth tokens |
+| `provider-meta.json` | Provider display names, dashboard links, and quota notes |
+| `free-chinese-providers.json` | Curated provider list |
+| `routing.json` | Fallback chains |
+| `config-backups/` | Backups of `opencode.json` |
 
-Jika API akun tidak mengirim kuota mingguan Gemini, dashboard lokal juga dapat menampilkan sesi CLI Antigravity melalui `agy usage --json`. Nilainya tampil di panel tersendiri karena sesi CLI bisa memakai akun Google yang berbeda. Jika CLI terpasang di lokasi lain, isi `ANTIGRAVITY_CLI_PATH` dengan path absolut executable.
+These files and `.env` are ignored by Git, so credentials and local data are not committed. Treat `gemini-accounts.json` and `config-backups/` as sensitive.
 
-File runtime di folder `data/` (`health-history.json`, `gemini-accounts.json`, `provider-meta.json`, `free-chinese-providers.json`, `routing.json`, dan `config-backups/`) diabaikan oleh `.gitignore` agar kredensial dan data lokal tidak ikut tersimpan di repositori.
+## License
+
+Released under the [MIT License](LICENSE).
