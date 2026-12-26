@@ -21,7 +21,7 @@ const testConnectionSchema = z.object({
   apiKey: z.string().optional(),
   providerId: z.string().optional(),
   envVarName: z.string().optional(),
-  headers: z.record(z.string()).optional(),
+  headers: z.record(z.string(), z.string()).optional(),
   testModel: z.string().optional(),
   packageName: z.string().optional()
 });

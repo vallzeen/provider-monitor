@@ -21,7 +21,7 @@ const nodeSchema = z.object({
 
 const saveRoutingSchema = z.object({
   chain: z.array(nodeSchema).max(10),
-  triggerStatuses: z.array(z.number().int().min(100).max(599)).optional()
+  triggerStatuses: z.array(z.number().int().min(100).max(599)).max(100).optional()
 });
 
 const applyDefaultSchema = z.object({

@@ -57,7 +57,7 @@ async function readAccountsMap(): Promise<Record<string, GeminiAccountConfig>> {
     return result;
   }
 
-  return z.record(geminiAccountSchema).parse(parsed);
+  return z.record(z.string(), geminiAccountSchema).parse(parsed);
 }
 
 async function writeAccountsMap(accounts: Record<string, GeminiAccountConfig>): Promise<void> {

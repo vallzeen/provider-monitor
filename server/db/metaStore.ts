@@ -39,7 +39,7 @@ async function readMetadata(): Promise<Record<string, ProviderMeta>> {
   }
 
   const parsed: unknown = JSON.parse(contents);
-  const records = z.record(providerMetaSchema).parse(parsed);
+  const records = z.record(z.string(), providerMetaSchema).parse(parsed);
 
   for (const [id, meta] of Object.entries(records)) {
     if (id !== meta.id) {

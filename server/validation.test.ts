@@ -151,6 +151,28 @@ describe('validasi /api/providers', () => {
   });
 });
 
+describe('batas panjang array', () => {
+  it('menolak array yang terlalu panjang tanpa memeriksa tiap isinya', async () => {
+    const many = Array(5000).fill(null);
+    const cases: Array<[string, unknown, string, string]> = [
+      ['/api/providers', { id: 'x', config: { env: many } }, 'Invalid payload', 'config'],
+      ['/api/providers', { id: 'x', config: {}, meta: { tags: many } }, 'Invalid payload', 'meta'],
+      ['/api/routing', { chain: many }, 'Payload routing tidak valid.', 'chain'],
+      ['/api/routing', { chain: [], triggerStatuses: many }, 'Payload routing tidak valid.', 'triggerStatuses'],
+      ['/api/playground/compare', { prompt: 'a', targets: many }, 'Payload perbandingan model tidak valid.', 'targets']
+    ];
+    for (const [url, payload, error, field] of cases) {
+      const body = await expectInvalid('POST', url, payload, error, [field]);
+      assert.equal(body.details?.fieldErrors[field].length, 1, `${url} ${field}`);
+    }
+  });
+
+  it('menerima array tepat di batasnya', async () => {
+    const response = await send('POST', '/api/routing', { chain: [], triggerStatuses: Array(100).fill(429) });
+    assert.equal(response.statusCode, 200, response.body);
+  });
+});
+
 describe('validasi /api/providers/test-connection', () => {
   const url = '/api/providers/test-connection';
 

@@ -18,7 +18,7 @@ const upsertProviderSchema = z.object({
     name: z.string().optional(),
     npm: z.string().optional(),
     package: z.string().optional(),
-    env: z.array(z.string()).optional(),
+    env: z.array(z.string()).max(100).optional(),
     settings: z
       .object({
         baseURL: z.string().url().optional(),
@@ -28,15 +28,15 @@ const upsertProviderSchema = z.object({
       .optional(),
     baseURL: z.string().url().optional(),
     apiKey: z.string().optional(),
-    headers: z.record(z.string()).optional(),
-    body: z.record(z.unknown()).optional(),
-    models: z.record(z.unknown()).optional(),
+    headers: z.record(z.string(), z.string()).optional(),
+    body: z.record(z.string(), z.unknown()).optional(),
+    models: z.record(z.string(), z.unknown()).optional(),
   }).passthrough(),
   meta: z.object({
     name: z.string().optional(),
     active: z.boolean().optional(),
     dashboardUrl: z.string().optional(),
-    tags: z.array(z.string()).optional(),
+    tags: z.array(z.string()).max(100).optional(),
     manualCreditNote: z.string().optional(),
     manualLimitTotal: z.number().optional(),
     manualLimitUsed: z.number().optional(),
