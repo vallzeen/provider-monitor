@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { EXCLUDED_PROVIDERS } from '../../shared/types.js';
 import type { UpsertProviderPayload } from '../../shared/types.js';
+import { requireLoopback } from '../middleware/origin.js';
 import {
   getProvidersForDashboard,
   upsertProvider,
@@ -56,7 +57,7 @@ export async function registerSyncRoutes(app: FastifyInstance): Promise<void> {
     return reply.send({ providers });
   });
 
-  app.get('/api/providers/:id/reveal-key', async (request, reply) => {
+  app.get('/api/providers/:id/reveal-key', { onRequest: requireLoopback }, async (request, reply) => {
     const { id } = request.params as { id: string };
 
     if (EXCLUDED_PROVIDERS.includes(id as typeof EXCLUDED_PROVIDERS[number])) {

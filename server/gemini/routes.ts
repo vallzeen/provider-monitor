@@ -30,6 +30,7 @@ import {
   type FetchLike
 } from './geminiProbe.js';
 import { classifyHealthStatus, recordHealthLog } from '../history/store.js';
+import { requireLoopback } from '../middleware/origin.js';
 import { readAgyUsage } from './agyUsage.js';
 
 const GOOGLE_OAUTH_AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
@@ -684,6 +685,7 @@ export async function registerGeminiRoutes(
 
   app.get<{ Params: { id: string } }>(
     '/api/gemini/accounts/:id/reveal-token',
+    { onRequest: requireLoopback },
     async (request, reply) => {
       const token = await revealGeminiToken(request.params.id);
       if (!token) {

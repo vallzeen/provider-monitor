@@ -9,6 +9,7 @@ import type {
   ConfigValidateResponse,
   OpenCodeConfigFile
 } from '../../shared/types.js';
+import { requireLoopback } from '../middleware/origin.js';
 import { getOpenCodeConfigDir } from '../os/platformAdapter.js';
 import { readOpenCodeConfig, writeOpenCodeConfig } from '../sync/opencodeSync.js';
 
@@ -131,7 +132,7 @@ async function buildConfigView(): Promise<ConfigFileView> {
 }
 
 export async function registerConfigRoutes(app: FastifyInstance): Promise<void> {
-  app.get('/api/config', async (request, reply) => {
+  app.get('/api/config', { onRequest: requireLoopback }, async (request, reply) => {
     try {
       const view = await buildConfigView();
       return reply.send(view);
@@ -185,7 +186,7 @@ export async function registerConfigRoutes(app: FastifyInstance): Promise<void> 
     }
   });
 
-  app.get('/api/config/export', async (request, reply) => {
+  app.get('/api/config/export', { onRequest: requireLoopback }, async (request, reply) => {
     try {
       const view = await buildConfigView();
       if (!view.exists) {
@@ -246,7 +247,7 @@ export async function registerConfigRoutes(app: FastifyInstance): Promise<void> 
     }
   );
 
-  app.get('/api/config/raw', async (request, reply) => {
+  app.get('/api/config/raw', { onRequest: requireLoopback }, async (request, reply) => {
     try {
       const config = readOpenCodeConfig();
       return reply.send({ config });

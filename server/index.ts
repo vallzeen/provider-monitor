@@ -1,5 +1,4 @@
 import cookie from '@fastify/cookie';
-import cors from '@fastify/cors';
 import fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
 import dotenv from 'dotenv';
@@ -9,6 +8,7 @@ import { registerConfigRoutes } from './config/routes.js';
 import { registerCoreRoutes } from './db/routes.js';
 import { registerGeminiRoutes } from './gemini/routes.js';
 import { registerHistoryRoutes } from './history/routes.js';
+import { registerOriginPolicy } from './middleware/origin.js';
 import { registerPlaygroundRoutes } from './playground/routes.js';
 import { registerPollerRoutes } from './pollers/routes.js';
 import { registerFreeChineseRoutes } from './providers/freeChineseRoutes.js';
@@ -19,7 +19,7 @@ dotenv.config();
 
 const app = fastify({ logger: true });
 
-await app.register(cors);
+await registerOriginPolicy(app);
 await app.register(cookie);
 await registerCoreRoutes(app);
 await registerSyncRoutes(app);
