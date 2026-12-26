@@ -60,6 +60,8 @@ npm start
 
 The dashboard is served at `http://127.0.0.1:4090` by default.
 
+> **Note:** VPS mode (`DEPLOY_MODE=vps`) is implemented and covered by automated tests, but the author has never deployed it to a live server. Treat it as untested in production, and review [SECURITY.md](SECURITY.md) before exposing it to the internet.
+
 For more detail in Indonesian, see the [development guide](docs/development-id.md). To contribute, see [CONTRIBUTING.md](CONTRIBUTING.md). For security guidance, see [SECURITY.md](SECURITY.md).
 
 ## Scripts
