@@ -30,7 +30,7 @@ Jalankan backend dan frontend secara terpisah:
 
 ```bash
 npm run dev:server
-npx vite client
+npm run dev:client
 ```
 
 ### Mode Produksi
@@ -46,7 +46,7 @@ Server default berjalan di `http://127.0.0.1:4090`.
 | Perintah | Deskripsi |
 | --- | --- |
 | `npm run dev:server` | Jalankan server Fastify dengan watch mode (`tsx watch`) |
-| `npm run dev:client` | Jalankan dev server Vite untuk frontend (saat ini gagal karena opsi `--root` tidak dikenali; gunakan `npx vite client`) |
+| `npm run dev:client` | Jalankan dev server Vite untuk frontend |
 | `npm run build` | Build produksi frontend (`dist/client`) dan backend (`dist/server`) |
 | `npm start` | Jalankan server produksi dari `dist/` |
 | `npm run typecheck` | Pemeriksaan TypeScript untuk client & server (`tsc --noEmit`) |

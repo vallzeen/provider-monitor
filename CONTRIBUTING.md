@@ -16,7 +16,7 @@ Thanks for your interest in improving Provider Monitor.
 
    ```bash
    npm run dev:server
-   npx vite client
+   npm run dev:client
    ```
 
 ## Before Opening a Pull Request

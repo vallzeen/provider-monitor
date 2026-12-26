@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev:server": "tsx watch server/index.ts",
-    "dev:client": "vite --root client",
+    "dev:client": "vite client",
     "build:client": "vite build client --outDir ../dist/client",
     "build:server": "tsc -p tsconfig.server.json",
     "build": "npm run build:client && npm run build:server",

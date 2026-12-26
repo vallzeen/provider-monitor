@@ -46,7 +46,7 @@ Run the server and client in separate terminals:
 
 ```bash
 npm run dev:server
-npx vite client
+npm run dev:client
 ```
 
 Open `http://localhost:5173`. The Vite dev server proxies `/api` to `http://127.0.0.1:4090`.
@@ -67,6 +67,7 @@ For more detail in Indonesian, see the [development guide](docs/development-id.m
 | Command | Description |
 | --- | --- |
 | `npm run dev:server` | Start the Fastify server in watch mode |
+| `npm run dev:client` | Start the Vite dev server for the client |
 | `npm run build` | Build the client (`dist/client`) and server (`dist/server`) |
 | `npm start` | Run the production server from `dist/` |
 | `npm run typecheck` | Type-check the client and server |
