@@ -4,7 +4,7 @@ Thanks for your interest in improving Provider Monitor.
 
 ## Development Setup
 
-1. Install Node.js 24. The app supports Node.js 22 or later, but one test currently fails on Node.js 22.
+1. Install Node.js 24, the version used in CI. The app supports Node.js 22 or later, but one test currently fails on Node.js 22.
 2. Fork and clone the repository, then install dependencies:
 
    ```bash

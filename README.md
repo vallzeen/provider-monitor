@@ -71,7 +71,7 @@ For more detail in Indonesian, see the [development guide](docs/development-id.m
 | `npm run build` | Build the client (`dist/client`) and server (`dist/server`) |
 | `npm start` | Run the production server from `dist/` |
 | `npm run typecheck` | Type-check the client and server |
-| `npm test` | Run the server unit tests |
+| `npm test` | Run the server unit tests (use Node.js 24) |
 
 ## Environment Variables
 
