@@ -20,6 +20,14 @@ function normalizeOrigin(value: string): string | undefined {
   }
 }
 
+/** Origin dari DASHBOARD_ORIGIN; beberapa nilai dapat dipisahkan dengan koma. */
+export function getConfiguredOrigins(env: NodeJS.ProcessEnv = process.env): string[] {
+  return (env.DASHBOARD_ORIGIN ?? '')
+    .split(',')
+    .map(normalizeOrigin)
+    .filter((origin): origin is string => origin !== undefined);
+}
+
 export function getAllowedOrigins(env: NodeJS.ProcessEnv = process.env): Set<string> {
   const port = Number(env.PORT ?? DEFAULT_PORT);
   const candidates = [`http://127.0.0.1:${port}`, `http://localhost:${port}`];
@@ -31,8 +39,7 @@ export function getAllowedOrigins(env: NodeJS.ProcessEnv = process.env): Set<str
   if (env.DEPLOY_MODE !== 'vps') {
     candidates.push(`http://127.0.0.1:${VITE_DEV_PORT}`, `http://localhost:${VITE_DEV_PORT}`);
   }
-  // Beberapa origin tambahan dapat dipisahkan dengan koma.
-  candidates.push(...(env.DASHBOARD_ORIGIN ?? '').split(','));
+  candidates.push(...getConfiguredOrigins(env));
 
   return new Set(
     candidates.map(normalizeOrigin).filter((origin): origin is string => origin !== undefined)

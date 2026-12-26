@@ -80,11 +80,11 @@ Set these in `.env` at the project root.
 | Variable | Default | Description |
 | --- | --- | --- |
 | `PORT` | `4090` | HTTP server port |
-| `HOST` | `127.0.0.1` | Address the server binds to |
+| `HOST` | `127.0.0.1` | Address the server binds to; in local mode, the dashboard only responds at `localhost`, `127.0.0.1`, and `[::1]` |
 | `OPENCODE_CONFIG_DIR` | `~/.config/opencode` | Directory containing the OpenCode `opencode.json` and provider `.env` |
 | `DEPLOY_MODE` | `local` | Set to `vps` to enable session authentication and SSRF protection |
 | `DASHBOARD_PASSWORD` | None | Dashboard password; required when `DEPLOY_MODE=vps` |
-| `DASHBOARD_ORIGIN` | None | Additional trusted browser origins, separated by commas; set this when serving the dashboard from a custom domain |
+| `DASHBOARD_ORIGIN` | None | Full URLs of additional trusted origins, separated by commas, such as `https://monitor.example.com`. Recommended when `DEPLOY_MODE=vps`: the server then accepts only these hosts and local ones |
 | `GEMINI_OAUTH_CLIENT_ID` | None | Google OAuth client ID; required for Gemini sign-in and token refresh |
 | `GEMINI_OAUTH_CLIENT_SECRET` | None | Google OAuth client secret; required for Gemini sign-in and token refresh |
 | `ANTIGRAVITY_CLI_PATH` | Auto-detected | Absolute path to the Antigravity CLI, if installed in a non-default location |

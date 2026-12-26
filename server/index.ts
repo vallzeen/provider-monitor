@@ -8,6 +8,7 @@ import { registerConfigRoutes } from './config/routes.js';
 import { registerCoreRoutes } from './db/routes.js';
 import { registerGeminiRoutes } from './gemini/routes.js';
 import { registerHistoryRoutes } from './history/routes.js';
+import { registerHostPolicy } from './middleware/host.js';
 import { registerOriginPolicy } from './middleware/origin.js';
 import { registerPlaygroundRoutes } from './playground/routes.js';
 import { registerPollerRoutes } from './pollers/routes.js';
@@ -19,6 +20,7 @@ dotenv.config();
 
 const app = fastify({ logger: true });
 
+registerHostPolicy(app);
 await registerOriginPolicy(app);
 await app.register(cookie);
 await registerCoreRoutes(app);

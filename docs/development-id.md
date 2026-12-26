@@ -57,11 +57,11 @@ Server default berjalan di `http://127.0.0.1:4090`.
 | Variabel | Default | Keterangan |
 | --- | --- | --- |
 | `PORT` | `4090` | Port HTTP server |
-| `HOST` | `127.0.0.1` | Host bind server |
+| `HOST` | `127.0.0.1` | Host bind server; di mode lokal, dashboard hanya merespons di `localhost`, `127.0.0.1`, dan `[::1]` |
 | `OPENCODE_CONFIG_DIR` | `~/.config/opencode` | Lokasi `opencode.json` dan `.env` provider |
 | `DEPLOY_MODE` | `local` | Set `vps` untuk mengaktifkan autentikasi sesi & proteksi SSRF |
 | `DASHBOARD_PASSWORD` | - | Password login dashboard saat `DEPLOY_MODE=vps` |
-| `DASHBOARD_ORIGIN` | - | Origin browser tambahan yang dipercaya, dipisahkan koma; isi jika dashboard memakai domain sendiri |
+| `DASHBOARD_ORIGIN` | - | URL lengkap origin tambahan yang dipercaya, dipisahkan koma, misalnya `https://monitor.example.com`. Disarankan diisi saat `DEPLOY_MODE=vps`: server lalu hanya menerima host tersebut dan host lokal |
 | `GEMINI_OAUTH_CLIENT_ID` | - | Client ID OAuth Google; wajib untuk login dan refresh token Gemini |
 | `GEMINI_OAUTH_CLIENT_SECRET` | - | Client secret OAuth Google; wajib untuk login dan refresh token Gemini |
 
